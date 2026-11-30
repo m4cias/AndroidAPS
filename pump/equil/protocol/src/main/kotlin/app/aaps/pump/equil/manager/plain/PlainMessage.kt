@@ -15,6 +15,8 @@ import app.aaps.pump.equil.manager.Utils
 class PlainMessage(
     val port: String,
     val code: String,
+    /** The CRC-16 the wire carries, as 4 hex chars. This is what the next request uses as its code. */
+    val crc: String,
     val crcOk: Boolean,
     val data: ByteArray
 ) {
@@ -45,7 +47,7 @@ class PlainMessage(
         else -1
 
     override fun toString(): String =
-        "PlainMessage{port=$port, code=$code, crcOk=$crcOk, op=0x${op.toString(16)}, " +
+        "PlainMessage{port=$port, code=$code, crc=$crc, crcOk=$crcOk, op=0x${op.toString(16)}, " +
             "sub=0x${sub.toString(16)}, payload=${Utils.bytesToHex(payload)}}"
 
     companion object {

@@ -99,7 +99,7 @@ object EquilPlainCodec {
         val data = wire.copyOfRange(6, wire.size)
         val crc = Crc.getCRC(wire.copyOfRange(0, 4) + data)
         val crcOk = crc[1] == crcWire[0] && crc[0] == crcWire[1]
-        return PlainMessage(port, code, crcOk, data)
+        return PlainMessage(port, code, Utils.bytesToHex(crcWire), crcOk, data)
     }
 
     /** `wire = pkt0[6:16] || pkt1[6:] || pkt2[6:] ...` */
@@ -131,8 +131,13 @@ object EquilPlainCodec {
         return port.substring(2, 4) + port.substring(0, 2)
     }
 
-    /** The code to put on the next request: the CRC-16 of the reply, or `0000` when there is none. */
-    fun nextCode(reply: PlainMessage?): String = reply?.code ?: ZERO_CODE
+    /**
+     * The code to put on the next request: the CRC-16 of the reply, or `0000` when there is none.
+     *
+     * The pump echoes the request's CRC-16 in the reply's `code` field, so the reply's own CRC-16 is
+     * what the next request must carry. Verified 43/43 on the capture.
+     */
+    fun nextCode(reply: PlainMessage?): String = reply?.crc ?: ZERO_CODE
 
     const val ZERO_CODE = "0000"
 }
