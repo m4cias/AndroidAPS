@@ -36,7 +36,7 @@ class PlainHistoryGet(
         private set
     var timestamp: Long = 0L
         private set
-    var index: Int = 0
+    var historyIndex: Int = 0
         private set
     var type: Int = 0
         private set
@@ -73,7 +73,7 @@ class PlainHistoryGet(
         medicine = p[7].toInt() and 0xFF
         rate = Utils.bytesToInt(p[9], p[8])
         largeRate = Utils.bytesToHex(byteArrayOf(p[10], p[11]))
-        index = Utils.bytesToInt(p[13], p[12])
+        historyIndex = Utils.bytesToInt(p[13], p[12])
         type = p[15].toInt() and 0xFF
         level = p[16].toInt() and 0xFF
         parm = p[17].toInt() and 0xFF
@@ -91,7 +91,7 @@ class PlainHistoryGet(
 
     override fun toString(): String =
         "PlainHistoryGet{battery=$battery, medicine=$medicine, rate=$rate, largeRate=$largeRate, " +
-            "date=${dateUtil.dateAndTimeAndSecondsString(timestamp)}, index=$index, type=$type, level=$level, parm=$parm}"
+            "date=${dateUtil.dateAndTimeAndSecondsString(timestamp)}, index=$historyIndex, type=$type, level=$level, parm=$parm}"
 
     override fun getEventType(): EquilHistoryRecord.EventType? = null
 
