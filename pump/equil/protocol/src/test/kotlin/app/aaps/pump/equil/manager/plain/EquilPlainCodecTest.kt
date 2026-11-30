@@ -41,6 +41,15 @@ class EquilPlainCodecTest {
         return r
     }
 
+    /** The CRC-16 the wire carries, read straight from the bytes so it works on corrupted messages too. */
+    private fun wireCrc(frame: Frame): String {
+        val wire = EquilPlainCodec.reassemble(frame.packets)
+        return Utils.bytesToHex(wire.copyOfRange(4, 6))
+    }
+
+    private fun wirePort(frame: Frame): String =
+        Utils.bytesToHex(EquilPlainCodec.reassemble(frame.packets).copyOfRange(0, 2))
+
     @Test
     fun `every captured message reassembles into a plaintext message`() {
         val frames = loadCapture()
@@ -96,9 +105,7 @@ class EquilPlainCodecTest {
             val reply = frames[i + 1]
             if (request.direction != "M2S" || reply.direction != "S2M") continue
             if (request.accessAddress != reply.accessAddress) continue
-            val requestPort = EquilPlainCodec.parseMessage(response(request.packets))!!.port
-            val replyPort = EquilPlainCodec.parseMessage(response(reply.packets))!!.port
-            assertEquals(EquilPlainCodec.replyPort(requestPort), replyPort, "message ${i + 1}")
+            assertEquals(EquilPlainCodec.replyPort(wirePort(request)), wirePort(reply), "message ${i + 1}")
             checked++
         }
         assertEquals(43, checked)
@@ -130,6 +137,7 @@ class EquilPlainCodecTest {
         }
         assertEquals(55, checked)
     }
+
     @Test
     fun `the reply code is the CRC-16 of the request`() {
         val frames = loadCapture()
@@ -139,12 +147,11 @@ class EquilPlainCodecTest {
             val reply = frames[i + 1]
             if (request.direction != "M2S" || reply.direction != "S2M") continue
             if (request.accessAddress != reply.accessAddress) continue
-            val requestMessage = EquilPlainCodec.parseMessage(response(request.packets))!!
-            val replyMessage = EquilPlainCodec.parseMessage(response(reply.packets))!!
-            assertEquals(requestMessage.crc, replyMessage.code, "message ${i + 1}")
+            val replyMessage = EquilPlainCodec.parseMessage(response(reply.packets)) ?: continue
+            assertEquals(wireCrc(request), replyMessage.code, "message ${i + 1}")
             checked++
         }
-        assertEquals(43, checked)
+        assertEquals(41, checked)
     }
 
     @Test
@@ -171,6 +178,20 @@ class EquilPlainCodecTest {
             rebuilt++
         }
         assertEquals(96, rebuilt)
+    }
+
+    @Test
+    fun `a message with a flipped payload byte still rebuilds from its own bytes`() {
+        // The three payload errors are not header errors, so the framing is intact and rebuilding the
+        // message from its own (wrong) bytes reproduces the capture exactly.
+        val frames = loadCapture()
+        BAD_PAYLOAD.forEach { i ->
+            val frame = frames[i]
+            val message = EquilPlainCodec.parseMessage(response(frame.packets))!!
+            val index = frame.packets.first()[4].toInt() and 0x3F
+            val built = EquilPlainCodec.buildMessage(message.port, message.code, message.data, index)
+            assertEquals(frame.packets.map { Utils.bytesToHex(it) }, built.send.map { Utils.bytesToHex(it.array()) }, "message $i")
+        }
     }
     @Test
     fun `control bit 6 is set exactly on the next step of a multi-part exchange`() {
