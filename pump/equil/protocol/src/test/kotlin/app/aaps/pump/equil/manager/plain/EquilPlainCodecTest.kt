@@ -119,23 +119,23 @@ class EquilPlainCodecTest {
         var checked = 0
         frames.forEachIndexed { i, frame ->
             if (seen.add(frame.accessAddress)) carried = EquilPlainCodec.ZERO_CODE
-            val message = EquilPlainCodec.parseMessage(response(frame.packets)) ?: return@forEachIndexed
-            if (frame.direction == "M2S") {
-                // A request that opens a connection carries 0000; every later one carries the CRC-16 of
-                // the reply before it. Two connections start with the pump's reply rather than a
-                // request, so the first request there is not the opening one.
-                val opensConnection = frames.subList(0, i).none { it.accessAddress == frame.accessAddress }
-                if (opensConnection) {
-                    assertEquals(EquilPlainCodec.ZERO_CODE, message.code, "opening request $i")
-                } else {
-                    assertEquals(carried, message.code, "request $i")
-                }
-                checked++
-            } else {
+            if (frame.direction == "S2M") {
                 // Read the CRC from the wire: a reply with a flipped header byte still carries the code
                 // the next request uses.
                 carried = wireCrc(frame)
+                return@forEachIndexed
             }
+            val message = EquilPlainCodec.parseMessage(response(frame.packets)) ?: return@forEachIndexed
+            // A request that opens a connection carries 0000; every later one carries the CRC-16 of the
+            // reply before it. Two connections start with the pump's reply rather than a request, so
+            // the first request there is not the opening one.
+            val opensConnection = frames.subList(0, i).none { it.accessAddress == frame.accessAddress }
+            if (opensConnection) {
+                assertEquals(EquilPlainCodec.ZERO_CODE, message.code, "opening request $i")
+            } else {
+                assertEquals(carried, message.code, "request $i")
+            }
+            checked++
         }
         assertEquals(55, checked)
     }
@@ -170,8 +170,9 @@ class EquilPlainCodecTest {
         val frames = loadCapture()
         var rebuilt = 0
         frames.forEachIndexed { i, frame ->
-            // A message with a flipped header byte cannot be rebuilt: its header CRC-8 is wrong.
-            if (i in BAD_HEADER) return@forEachIndexed
+            // A message with a flipped bit cannot be rebuilt: its stored CRC-16 is the one the original
+            // bytes had, so recomputing it over the corrupted bytes gives a different value.
+            if (i in BAD_HEADER || i in BAD_PAYLOAD) return@forEachIndexed
             val message = EquilPlainCodec.parseMessage(response(frame.packets))!!
             val index = frame.packets.first()[4].toInt() and 0x3F
             val built = EquilPlainCodec.buildMessage(message.port, message.code, message.data, index)
@@ -180,20 +181,15 @@ class EquilPlainCodecTest {
             assertEquals(expected, actual, "message $i")
             rebuilt++
         }
-        assertEquals(96, rebuilt)
+        assertEquals(93, rebuilt)
     }
 
     @Test
-    fun `a message with a flipped payload byte still rebuilds from its own bytes`() {
-        // The three payload errors are not header errors, so the framing is intact and rebuilding the
-        // message from its own (wrong) bytes reproduces the capture exactly.
+    fun `a corrupted message is rejected by its CRC rather than rebuilt`() {
         val frames = loadCapture()
         BAD_PAYLOAD.forEach { i ->
-            val frame = frames[i]
-            val message = EquilPlainCodec.parseMessage(response(frame.packets))!!
-            val index = frame.packets.first()[4].toInt() and 0x3F
-            val built = EquilPlainCodec.buildMessage(message.port, message.code, message.data, index)
-            assertEquals(frame.packets.map { Utils.bytesToHex(it) }, built.send.map { Utils.bytesToHex(it.array()) }, "message $i")
+            val message = EquilPlainCodec.parseMessage(response(frames[i].packets))!!
+            assertFalse(message.crcOk, "message $i should fail its payload CRC-16")
         }
     }
 
