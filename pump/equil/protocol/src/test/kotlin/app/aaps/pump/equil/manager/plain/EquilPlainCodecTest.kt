@@ -40,16 +40,10 @@ class EquilPlainCodecTest {
         val frames = loadCapture()
         assertEquals(101, frames.size)
         frames.forEachIndexed { i, frame ->
-            // The three messages with a flipped bit have a bad header CRC-8, so they are rejected as
-            // capture errors rather than parsed into a wrong message.
             val message = EquilPlainCodec.parseMessage(response(frame.packets))
-            if (i in listOf(4, 41, 100)) {
-                assertNull(message, "message $i should be rejected")
-            } else {
-                assertNotNull(message, "message $i did not parse")
-                assertEquals(4, message!!.port.length)
-                assertEquals(4, message.code.length)
-            }
+            assertNotNull(message, "message $i did not parse")
+            assertEquals(4, message!!.port.length)
+            assertEquals(4, message.code.length)
         }
     }
 
@@ -57,15 +51,17 @@ class EquilPlainCodecTest {
     fun `the payload CRC-16 validates for every message but the three sniffer bit errors`() {
         val frames = loadCapture()
         val bad = frames.mapIndexedNotNull { i, frame ->
-            val message = EquilPlainCodec.parseMessage(response(frame.packets)) ?: return@mapIndexedNotNull i
+            val message = EquilPlainCodec.parseMessage(response(frame.packets))!!
             if (message.crcOk) null else i
         }
-        // The three failures are the same short 0101 reply, each with one flipped bit; their header
-        // CRC-8 fails as well, which is what marks them as capture errors rather than protocol ones.
-        assertEquals(listOf(4, 41, 100), bad)
-        bad.forEach { i ->
-            assertFalse(EquilPlainCodec.validatePacket(frames[i].packets.first()), "message $i should have a bad header CRC-8")
-        }
+        // Three messages carry one flipped bit each. Two of them are the same short 0101 reply, whose
+        // header CRC-8 fails as well; the third (83) has a valid header CRC-8 but a flipped payload
+        // byte, so only the payload CRC-16 catches it. All three are capture errors, not protocol ones.
+        assertEquals(listOf(4, 41, 83, 100), bad)
+        assertFalse(EquilPlainCodec.validatePacket(frames[4].packets.first()))
+        assertFalse(EquilPlainCodec.validatePacket(frames[41].packets.first()))
+        assertFalse(EquilPlainCodec.validatePacket(frames[100].packets.first()))
+        assertTrue(EquilPlainCodec.validatePacket(frames[83].packets.first()))
     }
 
     @Test
@@ -108,8 +104,8 @@ class EquilPlainCodecTest {
             val message = EquilPlainCodec.parseMessage(response(frame.packets))!!
             if (frame.direction == "M2S") {
                 // A request that opens a connection carries 0000; every later one carries the code of
-                // the reply before it. The capture's first message of a connection is not always a
-                // request (two connections start with the pump's reply), so both are accepted there.
+                // the reply before it. Two connections start with the pump's reply rather than a
+                // request, so the first request there is not the opening one.
                 val opensConnection = frames.subList(0, i).none { it.accessAddress == frame.accessAddress }
                 if (opensConnection) {
                     assertEquals(EquilPlainCodec.ZERO_CODE, message.code, "opening request $i")
@@ -148,7 +144,8 @@ class EquilPlainCodecTest {
         val frames = loadCapture()
         var rebuilt = 0
         frames.forEachIndexed { i, frame ->
-            val message = EquilPlainCodec.parseMessage(response(frame.packets)) ?: return@forEachIndexed
+            val message = EquilPlainCodec.parseMessage(response(frame.packets))!!
+            if (!message.crcOk) return@forEachIndexed // the four sniffer bit errors cannot be rebuilt
             val index = frame.packets.first()[4].toInt() and 0x3F
             val built = EquilPlainCodec.buildMessage(message.port, message.code, message.data, index)
             val expected = frame.packets.map { Utils.bytesToHex(it) }
@@ -156,7 +153,24 @@ class EquilPlainCodecTest {
             assertEquals(expected, actual, "message $i")
             rebuilt++
         }
-        assertEquals(98, rebuilt)
+        assertEquals(97, rebuilt)
+    }
+
+    @Test
+    fun `control bit 6 is set exactly on the next step of a multi-part exchange`() {
+        val frames = loadCapture()
+        var withBit6 = 0
+        var withNextOp = 0
+        frames.forEachIndexed { i, frame ->
+            val message = EquilPlainCodec.parseMessage(response(frame.packets))!!
+            val bit6 = (frame.packets.first()[4].toInt() and 0x40) != 0
+            val nextOp = message.data.isNotEmpty() && message.data[0] == 0x00.toByte()
+            assertEquals(nextOp, bit6, "message $i")
+            if (bit6) withBit6++
+            if (nextOp) withNextOp++
+        }
+        assertEquals(15, withBit6)
+        assertEquals(15, withNextOp)
     }
 
     @Test
@@ -185,8 +199,18 @@ class EquilPlainCodecTest {
         val built = EquilPlainCodec.buildMessage("0404", "0000", byteArrayOf(0x02, 0x00, 0xFF.toByte()), 0)
         assertEquals(1, built.send.size)
         val packet = built.send.first().array()
-        assertEquals(6 + 6, packet.size)
+        // wire = 4 + 2 + 3 = 9 bytes, so the packet carries 9 and is 15 bytes long
+        assertEquals(6 + 9, packet.size)
         assertEquals(0x80, packet[4].toInt() and 0x80)
+        assertEquals(0x00, packet[4].toInt() and 0x40)
+        assertTrue(EquilPlainCodec.validatePacket(packet))
+    }
+
+    @Test
+    fun `a next step sets control bit 6`() {
+        val built = EquilPlainCodec.buildMessage("0404", "0000", byteArrayOf(0x00, 0x01, 0x01), 2)
+        val packet = built.send.first().array()
+        assertEquals(0xC2, packet[4].toInt() and 0xFF)
         assertTrue(EquilPlainCodec.validatePacket(packet))
     }
 

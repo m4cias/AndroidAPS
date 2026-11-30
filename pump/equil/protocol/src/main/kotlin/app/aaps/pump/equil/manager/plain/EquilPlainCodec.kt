@@ -23,9 +23,13 @@ import java.nio.ByteBuffer
  *
  *   plen = 6 + number of wire bytes actually carried
  *   off  = 10 * i
- *   ctrl = (index & 0x3F) | 0x80 on the last packet
+ *   ctrl = (index & 0x3F) | 0x40 when data[0] == 0x00 | 0x80 on the last packet
  *   crc8 = CRC-8/Maxim over the first five header bytes
  * ```
+ *
+ * Bit 6 of the control byte is set exactly when the message body starts with `0x00`, i.e. on the
+ * "next" step of a multi-part exchange (`00 01 01`, `00 02 01`). Verified 15/15 both ways on the
+ * capture: every message with `data[0] == 0x00` has it, and no other message does.
  *
  * Two rules make an exchange work, both verified on the capture:
  *
@@ -58,7 +62,8 @@ object EquilPlainCodec {
         val chunks = if (wire.isEmpty()) listOf(ByteArray(0)) else wire.toList().chunked(CHUNK).map { it.toByteArray() }
         chunks.forEachIndexed { i, chunk ->
             val last = i == chunks.size - 1
-            val ctrl = (index and 0x3F) or (if (last) 0x80 else 0x00)
+            val next = data.isNotEmpty() && data[0] == 0x00.toByte()
+            val ctrl = (index and 0x3F) or (if (next) 0x40 else 0x00) or (if (last) 0x80 else 0x00)
             val header = byteArrayOf(0x00, 0x00, (HEADER + chunk.size).toByte(), (CHUNK * i).toByte(), ctrl.toByte(), 0x00)
             header[5] = Crc.crc8Maxim(header.copyOfRange(0, 5)).toByte()
             val packet = ByteArray(HEADER + chunk.size)
