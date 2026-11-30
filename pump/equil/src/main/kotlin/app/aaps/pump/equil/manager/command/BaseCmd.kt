@@ -2,8 +2,8 @@ package app.aaps.pump.equil.manager.command
 
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
-import app.aaps.core.interfaces.queue.CustomCommand
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.pump.equil.ble.EquilCommand
 import app.aaps.pump.equil.database.EquilHistoryRecord
 import app.aaps.pump.equil.database.ResolvedResult
 import app.aaps.pump.equil.keys.EquilStringKey
@@ -17,16 +17,16 @@ abstract class BaseCmd(
     val aapsLogger: AAPSLogger,
     val preferences: Preferences,
     val equilManager: EquilManager
-) : CustomCommand {
+) : EquilCommand {
 
-    var resolvedResult: ResolvedResult = ResolvedResult.NONE
-    var timeOut = 22000
-    var connectTimeOut = 15000
+    override var resolvedResult: ResolvedResult = ResolvedResult.NONE
+    override var timeOut = 22000
+    override var connectTimeOut = 15000
 
     var port: String = "0404"
     var config: Boolean = false
     var isEnd: Boolean = false
-    @Volatile var cmdSuccess: Boolean = false
+    @Volatile override var cmdSuccess: Boolean = false
 
     /** The link failed before the answer came: nothing more will come for this command. */
     @Volatile var failed: Boolean = false
@@ -41,12 +41,16 @@ abstract class BaseCmd(
     @Volatile var commandSentAt: Long = 0
     var enacted = true
     var response: EquilResponse? = null
-    var runPwd: String? = null
-    var runCode: String? = null
+    override var runPwd: String? = null
+    override var runCode: String? = null
 
     abstract fun getEquilResponse(): EquilResponse?
     abstract fun getNextEquilResponse(): EquilResponse?
     abstract fun decodeEquilPacket(data: ByteArray): EquilResponse?
+
+    override fun firstResponse(): EquilResponse? = getEquilResponse()
+    override fun nextResponse(): EquilResponse? = getNextEquilResponse()
+    override fun decodePacket(data: ByteArray): EquilResponse? = decodeEquilPacket(data)
 
     abstract fun decode(): EquilResponse?
     abstract fun decodeConfirm(): EquilResponse?
@@ -64,7 +68,7 @@ abstract class BaseCmd(
 
     fun getEquilDevices(): String = preferences.get(EquilStringKey.Device)
     fun getEquilPassWord(): String = preferences.get(EquilStringKey.Password)
-    open fun isPairStep(): Boolean = false
+    override fun isPairStep(): Boolean = false
 
     fun responseCmd(equilCmdModel: EquilCmdModel, port: String?): EquilResponse {
         val result = EquilPacketCodec.buildPackets(equilCmdModel, port, reqIndex, createTime)

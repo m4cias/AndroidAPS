@@ -2,8 +2,8 @@ package app.aaps.pump.equil.manager.command.plain
 
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
-import app.aaps.core.interfaces.queue.CustomCommand
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.pump.equil.ble.EquilCommand
 import app.aaps.pump.equil.database.EquilHistoryRecord
 import app.aaps.pump.equil.database.ResolvedResult
 import app.aaps.pump.equil.manager.EquilManager
@@ -29,11 +29,11 @@ abstract class PlainCmd(
     val aapsLogger: AAPSLogger,
     val preferences: Preferences,
     val equilManager: EquilManager
-) : CustomCommand {
+) : EquilCommand {
 
-    var resolvedResult: ResolvedResult = ResolvedResult.NONE
-    var timeOut = 22000
-    var connectTimeOut = 15000
+    override var resolvedResult: ResolvedResult = ResolvedResult.NONE
+    override var timeOut = 22000
+    override var connectTimeOut = 15000
 
     /** The port this command is sent to. */
     abstract val port: String
@@ -62,6 +62,28 @@ abstract class PlainCmd(
 
     /** Build the packets carrying this command. */
     fun buildResponse(): EquilResponse = EquilPlainCodec.buildMessage(port, code, requestData(), index, createTime)
+
+    override fun firstResponse(): EquilResponse? = buildResponse()
+
+    /**
+     * A plaintext command is one request and one reply, so there is never a follow-up to send on an
+     * open link. The pump's reply is the answer to the request that opened it.
+     */
+    override fun nextResponse(): EquilResponse? = null
+
+    /**
+     * Feed one received packet in.
+     *
+     * The plaintext protocol has no per-packet acknowledgement, so a packet is only decoded once the
+     * whole message has arrived; until then there is nothing to send back.
+     */
+    override fun decodePacket(data: ByteArray): EquilResponse? {
+        val message = EquilPlainCodec.parseMessage(data) ?: return null
+        return if (handleReply(message)) null else null
+    }
+
+    /** The plaintext protocol has no pairing handshake. */
+    override fun isPairStep(): Boolean = false
 
     /**
      * Handle one reassembled reply.
