@@ -90,6 +90,9 @@ object EquilPlainCodec {
     fun parseMessage(response: EquilResponse): PlainMessage? {
         val packets = response.send.map { it.array() }
         if (packets.isEmpty()) return null
+        // Every packet's header CRC-8 must validate: a corrupted continuation packet would otherwise
+        // silently corrupt the message body.
+        if (packets.any { !validatePacket(it) }) return null
         if (!isMessageStart(packets.first())) return null
         val wire = reassemble(packets)
         if (wire.size < 6) return null
@@ -120,7 +123,7 @@ object EquilPlainCodec {
 
     /**
      * Whether [packet] can start a message: a header CRC-8 that validates and at least the 4 bytes of
-     * port and code. A packet whose header CRC-8 fails is a capture error, not a message.
+     * port and code.
      */
     fun isMessageStart(packet: ByteArray): Boolean =
         packet.size >= HEADER + 4 && validatePacket(packet)

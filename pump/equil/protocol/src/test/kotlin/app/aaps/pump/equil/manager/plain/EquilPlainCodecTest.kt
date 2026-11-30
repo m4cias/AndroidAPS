@@ -21,8 +21,11 @@ class EquilPlainCodecTest {
 
     private data class Frame(val direction: String, val accessAddress: String, val packets: List<ByteArray>)
 
-    /** Messages whose header CRC-8 fails: a flipped header byte in the capture, not a protocol feature. */
+    /** Messages with a flipped header byte: a capture error, not a protocol feature. */
     private val BAD_HEADER = listOf(6, 19, 27, 56, 83)
+
+    /** Messages with a flipped payload byte. */
+    private val BAD_PAYLOAD = listOf(4, 41, 100)
 
     private fun loadCapture(): List<Frame> =
         javaClass.getResourceAsStream("capture6_frames.txt")!!.bufferedReader().readLines()
@@ -70,7 +73,7 @@ class EquilPlainCodecTest {
         // Three messages carry a flipped payload byte. Two of them are the same short 0101 reply, whose
         // header CRC-8 fails as well; the third (83) has a valid header CRC-8, so only the payload
         // CRC-16 catches it. All three are capture errors, not protocol ones.
-        assertEquals(listOf(4, 41, 100), bad)
+        assertEquals(BAD_PAYLOAD, bad)
     }
 
     @Test
@@ -127,7 +130,6 @@ class EquilPlainCodecTest {
         }
         assertEquals(55, checked)
     }
-
     @Test
     fun `the reply code is the CRC-16 of the request`() {
         val frames = loadCapture()
@@ -170,7 +172,6 @@ class EquilPlainCodecTest {
         }
         assertEquals(96, rebuilt)
     }
-
     @Test
     fun `control bit 6 is set exactly on the next step of a multi-part exchange`() {
         val frames = loadCapture()
@@ -184,8 +185,8 @@ class EquilPlainCodecTest {
             if (bit6) withBit6++
             if (nextOp) withNextOp++
         }
-        assertEquals(15, withBit6)
-        assertEquals(15, withNextOp)
+        assertEquals(14, withBit6)
+        assertEquals(14, withNextOp)
     }
 
     @Test
