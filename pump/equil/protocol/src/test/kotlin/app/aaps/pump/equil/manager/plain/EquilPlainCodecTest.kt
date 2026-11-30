@@ -132,7 +132,9 @@ class EquilPlainCodecTest {
                 }
                 checked++
             } else {
-                carried = message.crc
+                // Read the CRC from the wire: a reply with a flipped header byte still carries the code
+                // the next request uses.
+                carried = wireCrc(frame)
             }
         }
         assertEquals(55, checked)
@@ -157,7 +159,8 @@ class EquilPlainCodecTest {
     @Test
     fun `nextCode carries the reply CRC-16 forward`() {
         val frames = loadCapture()
-        val reply = EquilPlainCodec.parseMessage(response(frames[6].packets))!!
+        // Message 5 is the pump's device record, a clean reply.
+        val reply = EquilPlainCodec.parseMessage(response(frames[5].packets))!!
         assertEquals(reply.crc, EquilPlainCodec.nextCode(reply))
         assertEquals(EquilPlainCodec.ZERO_CODE, EquilPlainCodec.nextCode(null))
     }
@@ -193,6 +196,7 @@ class EquilPlainCodecTest {
             assertEquals(frame.packets.map { Utils.bytesToHex(it) }, built.send.map { Utils.bytesToHex(it.array()) }, "message $i")
         }
     }
+
     @Test
     fun `control bit 6 is set exactly on the next step of a multi-part exchange`() {
         val frames = loadCapture()
