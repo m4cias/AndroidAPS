@@ -190,8 +190,9 @@ class PlainCommandWireTest {
         // Capture message 22: 0501 73e6 ff6c 0501 190b1a09012a5f0000000000890504080000
         assertTrue(cmd.handleReply(reply("050173E6FF6C0501190B1A09012A5F0000000000890504080000")))
         assertEquals(0x2A, cmd.historyIndex)
-        assertEquals(0x89, cmd.recordIndex)
-        assertEquals(0x05, cmd.type)
+        // The record's own index is 0x0589 = 1417, low byte first.
+        assertEquals(1417, cmd.recordIndex)
+        assertEquals(4, cmd.type)
         assertTrue(cmd.cmdSuccess)
     }
 
