@@ -13,7 +13,6 @@ import app.aaps.pump.equil.manager.command.plain.PlainDevicesGet
 import app.aaps.pump.equil.manager.command.plain.PlainResistanceGet
 import app.aaps.pump.equil.manager.plain.EquilPlainCodec
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
@@ -55,8 +54,6 @@ class EquilPlainBLETest {
         ble.isConnected = true
         ble.onDescriptorWritten()
     }
-
-    private fun plain(value: String): String = value
 
     @Test
     fun `the first command on a link carries the zero code`() {
@@ -106,12 +103,11 @@ class EquilPlainBLETest {
         val sent = argumentCaptor<ByteArray>()
         // Once for the first command, once for the second.
         verify(gatt, org.mockito.kotlin.times(2)).writeCharacteristic(sent.capture())
-        val secondPacket = sent.secondValue
-        // The resistance read is `02 02 FF` on port 0415; the wire after the port and the code is
-        // the CRC-16, then the body.
-        val wire = Utils.bytesToHex(secondPacket.copyOfRange(6, secondPacket.size))
-        assertEquals("0202FF", wire.substring(4))
-        assertNotNull(second.code)
+            // The resistance read is `02 02 FF` on port 0415, carrying the code of the reply before it.
+            val wire = EquilPlainCodec.reassemble(sent.allValues.map { it })
+            assertEquals("0415", Utils.bytesToHex(wire.copyOfRange(0, 2)))
+            assertEquals("4EBB", Utils.bytesToHex(wire.copyOfRange(2, 4)))
+            assertEquals("0202FF", Utils.bytesToHex(wire.copyOfRange(6, wire.size)))
     }
 
     @Test
