@@ -11,6 +11,7 @@ import app.aaps.core.interfaces.pump.PumpSync
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.pump.equil.R
 import app.aaps.pump.equil.ble.EquilBLE
+import app.aaps.pump.equil.ble.EquilPlainBLE
 import app.aaps.pump.equil.data.RunMode
 import app.aaps.pump.equil.database.EquilHistoryPumpDao
 import app.aaps.pump.equil.database.EquilHistoryRecord
@@ -58,6 +59,8 @@ class EquilManagerTest : TestBaseWithProfile() {
 
     @Mock private lateinit var pumpSync: PumpSync
     @Mock private lateinit var equilBLE: EquilBLE
+    @Mock private lateinit var equilPlainBLE: EquilPlainBLE
+    @Mock private lateinit var commandFactory: EquilCommandFactory
     @Mock private lateinit var equilHistoryRecordDao: EquilHistoryRecordDao
     @Mock private lateinit var equilHistoryPumpDao: EquilHistoryPumpDao
     @Mock lateinit var bolusProgressData: BolusProgressData
@@ -80,6 +83,8 @@ class EquilManagerTest : TestBaseWithProfile() {
             rh,
             pumpSync,
             equilBLE,
+            equilPlainBLE,
+            commandFactory,
             equilHistoryRecordDao,
             equilHistoryPumpDao,
             pumpEnactResultProvider,
