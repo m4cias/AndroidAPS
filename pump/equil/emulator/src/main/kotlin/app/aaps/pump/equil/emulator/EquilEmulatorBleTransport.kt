@@ -18,6 +18,7 @@ import app.aaps.pump.equil.manager.EquilCmdModel
 import app.aaps.pump.equil.manager.EquilPacketCodec
 import app.aaps.pump.equil.manager.EquilResponse
 import app.aaps.pump.equil.manager.Utils
+import app.aaps.pump.equil.manager.plain.EquilPlainCodec
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -50,8 +51,13 @@ class EquilEmulatorBleTransport(
     /** Called during startScan to generate/retrieve the serial number. If null, uses current state value. */
     private val serialNumberProvider: (() -> String)? = null,
     /** Called on connect to restore device password from stored preferences. Returns hex string or null. */
-    private val storedPasswordProvider: (() -> String?)? = null
+    private val storedPasswordProvider: (() -> String?)? = null,
+    /** Whether to answer in the plaintext protocol of the official remote instead of the encrypted one. */
+    private val plaintext: Boolean = false
 ) : EquilBleTransport, PumpEmulatorControl {
+
+    /** The plaintext emulator, sharing the encrypted one's pump state. */
+    private val plainEmulator = EquilPlainPumpEmulator(emulator.state, aapsLogger)
 
     private var listener: BleTransportListener? = null
     @Volatile private var connected = false
@@ -365,6 +371,10 @@ class EquilEmulatorBleTransport(
 
             // Process the captured message (safe from concurrent modification)
             val messageBuffer = capturedMessage ?: return
+            if (plaintext) {
+                handlePlainMessage(gen, messageBuffer)
+                return
+            }
             try {
                 val firstPacket = messageBuffer.send.first().array()
                 if (firstPacket.size < 10) {
@@ -414,6 +424,30 @@ class EquilEmulatorBleTransport(
         }
 
         override fun requestConnectionPriority(priority: Int) {} // no-op
+    }
+
+    /**
+     * Answer a plaintext request.
+     *
+     * The plaintext protocol has no per-packet acknowledgement and no session handshake: the whole
+     * message is reassembled, answered, and the reply is framed back into packets.
+     */
+    private fun handlePlainMessage(gen: Int, messageBuffer: EquilResponse) {
+        try {
+            val request = EquilPlainCodec.parseMessage(messageBuffer) ?: run {
+                aapsLogger?.debug(LTag.PUMPEMULATOR, "EmulatorGatt: plaintext message did not parse")
+                return
+            }
+            val reply = plainEmulator.processMessage(request) ?: run {
+                aapsLogger?.debug(LTag.PUMPEMULATOR, "EmulatorGatt: plaintext request not handled, port=${request.port}")
+                return
+            }
+            val packets = EquilResponse(System.currentTimeMillis())
+            EquilPlainCodec.buildMessage(reply.port, reply.code, reply.data, 0).send.forEach { packets.add(it) }
+            deliverResponse(gen, packets)
+        } catch (e: Exception) {
+            aapsLogger?.error(LTag.PUMPEMULATOR, "EmulatorGatt: error processing plaintext message", e)
+        }
     }
 
     /**

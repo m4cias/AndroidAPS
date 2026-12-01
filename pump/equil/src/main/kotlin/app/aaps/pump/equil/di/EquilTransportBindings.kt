@@ -10,6 +10,7 @@ import app.aaps.pump.equil.ble.EquilBleTransport
 import app.aaps.pump.equil.ble.EquilBleTransportImpl
 import app.aaps.pump.equil.emulator.EquilEmulatorBleTransport
 import app.aaps.pump.equil.emulator.EquilPumpEmulator
+import app.aaps.pump.equil.keys.EquilBooleanPreferenceKey
 import app.aaps.pump.equil.keys.EquilStringKey
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.BindingContainer
@@ -45,6 +46,7 @@ object EquilTransportBindings {
             EquilEmulatorBleTransport(
                 emulator = pumpEmulator,
                 aapsLogger = aapsLogger,
+                plaintext = preferences.get(EquilBooleanPreferenceKey.EquilPlaintext),
                 serialNumberProvider = {
                     val sn = "A${String.format("%05d", (0..99999).random())}"
                     preferences.put(EquilStringKey.EmulatorDeviceName, "Equil - $sn")
