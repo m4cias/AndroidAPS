@@ -10,6 +10,7 @@ import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.pump.equil.ble.EquilBLE
+import app.aaps.pump.equil.ble.EquilPlainBLE
 import app.aaps.pump.equil.database.EquilHistoryPumpDao
 import app.aaps.pump.equil.database.EquilHistoryRecordDao
 import app.aaps.pump.equil.driver.definition.ActivationProgress
@@ -52,6 +53,8 @@ class EquilManagerStateTest {
     @Mock lateinit var rh: ResourceHelper
     @Mock lateinit var pumpSync: PumpSync
     @Mock lateinit var equilBLE: EquilBLE
+    @Mock lateinit var equilPlainBLE: EquilPlainBLE
+    @Mock lateinit var commandFactory: EquilCommandFactory
     @Mock lateinit var equilHistoryRecordDao: EquilHistoryRecordDao
     @Mock lateinit var equilHistoryPumpDao: EquilHistoryPumpDao
     @Mock lateinit var dateUtil: DateUtil
@@ -75,7 +78,7 @@ class EquilManagerStateTest {
 
     /** A new instance reads only what preferences hold, like a new app process. */
     private fun newManager() = EquilManager(
-        aapsLogger, rxBus, preferences, rh, pumpSync, equilBLE, equilHistoryRecordDao,
+        aapsLogger, rxBus, preferences, rh, pumpSync, equilBLE, equilPlainBLE, commandFactory, equilHistoryRecordDao,
         equilHistoryPumpDao, { mock<PumpEnactResult>() }, dateUtil,
         ch, bolusProgressData, CoroutineScope(UnconfinedTestDispatcher())
     )
