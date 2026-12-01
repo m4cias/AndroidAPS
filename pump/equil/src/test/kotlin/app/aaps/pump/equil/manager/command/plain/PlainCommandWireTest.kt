@@ -301,7 +301,8 @@ class PlainCommandWireTest {
     @Test
     fun `a reply with a bad CRC is ignored`() {
         val cmd = PlainDevicesGet(aapsLogger, preferences, equilManager)
-        val bad = reply("0000fa804ebb050000000000000000020000000000000000d0070000").copy(crcOk = false)
+        val good = reply("0000fa804ebb050000000000000000020000000000000000d0070000")
+        val bad = PlainMessage(good.port, good.code, good.crc, false, good.data)
         assertFalse(cmd.handleReply(bad))
         assertFalse(cmd.cmdSuccess)
     }
