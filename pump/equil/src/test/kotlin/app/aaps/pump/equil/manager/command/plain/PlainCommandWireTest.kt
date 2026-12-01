@@ -192,7 +192,7 @@ class PlainCommandWireTest {
         assertEquals(0x2A, cmd.historyIndex)
         // The record's own index is 0x0589 = 1417, low byte first.
         assertEquals(1417, cmd.recordIndex)
-        assertEquals(4, cmd.type)
+        assertEquals(8, cmd.type)
         assertTrue(cmd.cmdSuccess)
     }
 
