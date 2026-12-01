@@ -74,7 +74,8 @@ class EquilPlainPumpEmulator(
 
     private fun historyGet(op: Int, sub: Int, payload: ByteArray): ByteArray? {
         if (op != EquilPlainPorts.OP_READ || sub != EquilPlainPorts.SUB_HISTORY_GET) return null
-        val index = if (payload.size >= 4) Utils.bytesToInt(payload[3], payload[2]) else 0
+        // The index is a 16-bit value, low byte first.
+        val index = if (payload.size >= 2) (payload[0].toInt() and 0xFF) or ((payload[1].toInt() and 0xFF) shl 8) else 0
         val event = state.historyEvents.firstOrNull { it.index == index } ?: state.historyEvents.lastOrNull()
         val record = ByteArray(18)
         if (event != null) {
@@ -110,7 +111,7 @@ class EquilPlainPumpEmulator(
             ack(EquilPlainPorts.SUB_TIME_SET)
         }
         op == EquilPlainPorts.OP_REQUEST && sub == EquilPlainPorts.SUB_MODEL_SET -> {
-            state.runningMode = if (payload.size >= 4) Utils.bytesToInt(payload[3], payload[2]) else state.runningMode
+            state.runningMode = if (payload.size >= 4) Utils.bytes2Int(payload.copyOfRange(0, 4)) else state.runningMode
             ack(EquilPlainPorts.SUB_MODEL_SET)
         }
         op == EquilPlainPorts.OP_READ && sub == EquilPlainPorts.SUB_INSULIN_GET ->
@@ -149,8 +150,8 @@ class EquilPlainPumpEmulator(
         }
 
         op == EquilPlainPorts.OP_REQUEST && sub == EquilPlainPorts.SUB_SETTING_SET -> {
-            state.basalThresholdStep = uint16At(payload, 14)
-            state.bolusThresholdStep = uint16At(payload, 16)
+            state.basalThresholdStep = uint16At(payload, 12)
+            state.bolusThresholdStep = uint16At(payload, 14)
             ack(EquilPlainPorts.SUB_SETTING_SET)
         }
 
@@ -160,7 +161,7 @@ class EquilPlainPumpEmulator(
         }
 
         op == EquilPlainPorts.OP_REQUEST && sub == EquilPlainPorts.SUB_ALARM_SET -> {
-            state.alarmMode = if (payload.size >= 4) Utils.bytesToInt(payload[3], payload[2]) else state.alarmMode
+            state.alarmMode = if (payload.size >= 4) Utils.bytes2Int(payload.copyOfRange(0, 4)) else state.alarmMode
             ack(EquilPlainPorts.SUB_ALARM_SET)
         }
 
@@ -173,8 +174,8 @@ class EquilPlainPumpEmulator(
             ack(EquilPlainPorts.SUB_UNLABELLED_0A)
 
         op == EquilPlainPorts.OP_REQUEST && sub == EquilPlainPorts.SUB_BOLUS -> {
-            val step = if (payload.size >= 4) Utils.bytesToInt(payload[3], payload[2]) else 0
-            val seconds = if (payload.size >= 8) Utils.bytesToInt(payload[7], payload[6]) else 0
+            val step = if (payload.size >= 4) Utils.bytes2Int(payload.copyOfRange(0, 4)) else 0
+            val seconds = if (payload.size >= 8) Utils.bytes2Int(payload.copyOfRange(4, 8)) else 0
             state.lastBolusStep = step
             state.lastBolusStepTime = seconds
             state.lastBolusTime = System.currentTimeMillis()
@@ -182,8 +183,8 @@ class EquilPlainPumpEmulator(
         }
 
         op == EquilPlainPorts.OP_REQUEST && sub == EquilPlainPorts.SUB_TEMP_BASAL_SET -> {
-            val step = if (payload.size >= 4) Utils.bytesToInt(payload[3], payload[2]) else 0
-            val seconds = if (payload.size >= 8) Utils.bytesToInt(payload[7], payload[6]) else 0
+            val step = if (payload.size >= 4) Utils.bytes2Int(payload.copyOfRange(0, 4)) else 0
+            val seconds = if (payload.size >= 8) Utils.bytes2Int(payload.copyOfRange(4, 8)) else 0
             state.isTempBasalRunning = step != 0 && seconds != 0
             state.tempBasalStep = step
             state.tempBasalDuration = seconds
