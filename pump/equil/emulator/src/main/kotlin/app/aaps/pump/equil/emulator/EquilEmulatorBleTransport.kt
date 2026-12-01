@@ -329,17 +329,23 @@ class EquilEmulatorBleTransport(
                 if (EquilPacketCodec.isEnd(data[4])) {
                     isEndPacket = true
                     if (receiveBuffer.send.isNotEmpty()) {
-                        // Count payload bytes
-                        var totalPayloadBytes = 0
-                        for ((idx, buf) in receiveBuffer.send.withIndex()) {
-                            val bs = buf.array()
-                            totalPayloadBytes += if (idx == 0) maxOf(0, bs.size - 10) else maxOf(0, bs.size - 6)
-                        }
-                        if (totalPayloadBytes < 28) {
-                            isShortMessage = true
-                            isRawCommand = receiveBuffer.send.size == 1 && receiveBuffer.send.first().array().size == 14
-                        } else {
+                        if (plaintext) {
+                            // The plaintext protocol has no short-message or raw-command special
+                            // cases: every message is a framed plaintext one.
                             capturedMessage = receiveBuffer
+                        } else {
+                            // Count payload bytes
+                            var totalPayloadBytes = 0
+                            for ((idx, buf) in receiveBuffer.send.withIndex()) {
+                                val bs = buf.array()
+                                totalPayloadBytes += if (idx == 0) maxOf(0, bs.size - 10) else maxOf(0, bs.size - 6)
+                            }
+                            if (totalPayloadBytes < 28) {
+                                isShortMessage = true
+                                isRawCommand = receiveBuffer.send.size == 1 && receiveBuffer.send.first().array().size == 14
+                            } else {
+                                capturedMessage = receiveBuffer
+                            }
                         }
                     }
                     receiveBuffer = EquilResponse(System.currentTimeMillis())
