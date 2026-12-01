@@ -14,8 +14,8 @@ import app.aaps.pump.equil.manager.plain.PlainMessage
  * int32_le(seconds), the same as [app.aaps.pump.equil.manager.command.CmdExtendedBolusSet].
  */
 class PlainExtendedBolusSet(
-    insulin: Double,
-    durationInMinutes: Int,
+    private val insulin: Double,
+    private val durationInMinutes: Int,
     private val cancel: Boolean,
     aapsLogger: AAPSLogger,
     preferences: Preferences,

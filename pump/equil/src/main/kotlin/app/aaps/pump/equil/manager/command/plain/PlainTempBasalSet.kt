@@ -14,8 +14,8 @@ import app.aaps.pump.equil.manager.plain.PlainMessage
  * [app.aaps.pump.equil.manager.command.CmdTempBasalSet].
  */
 class PlainTempBasalSet(
-    insulin: Double,
-    durationInMinutes: Int,
+    private val insulin: Double,
+    private val durationInMinutes: Int,
     private val cancel: Boolean,
     aapsLogger: AAPSLogger,
     preferences: Preferences,
