@@ -35,6 +35,7 @@ import app.aaps.pump.equil.EquilConst
 import app.aaps.pump.equil.EquilPumpPlugin
 import app.aaps.pump.equil.R
 import app.aaps.pump.equil.ble.EquilBleTransport
+import app.aaps.pump.equil.ble.EquilCommand
 import app.aaps.pump.equil.data.RunMode
 import app.aaps.pump.equil.database.EquilHistoryRecord
 import app.aaps.pump.equil.database.EquilHistoryRecordDao
@@ -542,17 +543,20 @@ class EquilWizardViewModel(
         equilManager.setActivationProgress(ActivationProgress.PRIMING)
         equilManager.setBluetoothConnectionState(BluetoothConnectionState.CONNECTED)
         aapsLogger.debug(LTag.PUMPCOMM, "plaintextInit: $deviceName / $deviceAddress")
-        val steps = listOf(
-            "devices get" to { commandFactory.devicesGet(equilManager) },
-            "serial echo" to { commandFactory.serialEcho(serialNumber, equilManager) },
-            "settings" to { commandFactory.settingSet(plaintextMaxBolus(), plaintextMaxBasal(), equilManager) },
-            "time" to { commandFactory.timeSet(equilManager) },
-            "op 0A" to { commandFactory.op0A(equilManager) },
-            "alarm" to { commandFactory.alarmSet(preferences.get(EquilIntPreferenceKey.EquilTone), equilManager) },
-            "insulin change" to { commandFactory.insulinChange(equilManager) }
+        val maxBolus = ch.toPump(constraintsChecker.getMaxBolusAllowed().value()).cU
+        val profile = pumpSync.expectedPumpState().profile
+        val maxBasal = ch.toPumpRate(if (profile != null) constraintsChecker.getMaxBasalAllowed(profile).value() else hardLimits.maxBasal()).cU
+        val steps: List<Pair<String, EquilCommand>> = listOf(
+            "devices get" to commandFactory.devicesGet(equilManager),
+            "serial echo" to commandFactory.serialEcho(serialNumber, equilManager),
+            "settings" to commandFactory.settingSet(maxBolus, maxBasal, equilManager),
+            "time" to commandFactory.timeSet(equilManager),
+            "op 0A" to commandFactory.op0A(equilManager),
+            "alarm" to commandFactory.alarmSet(preferences.get(EquilIntPreferenceKey.EquilTone), equilManager),
+            "insulin change" to commandFactory.insulinChange(equilManager)
         )
-        for ((name, build) in steps) {
-            val r = commandQueue.customCommand(build())
+        for ((name, command) in steps) {
+            val r = commandQueue.customCommand(command)
             aapsLogger.debug(LTag.PUMPCOMM, "plaintextInit: $name result=${r.success}")
             if (!r.success) {
                 _scanning.value = false
@@ -567,13 +571,6 @@ class EquilWizardViewModel(
         _scanning.value = false
         _scanError.value = null
         moveStep(EquilWizardStep.FILL)
-    }
-
-    private fun plaintextMaxBolus(): Double = ch.toPump(constraintsChecker.getMaxBolusAllowed().value()).cU
-
-    private suspend fun plaintextMaxBasal(): Double {
-        val profile = pumpSync.expectedPumpState().profile
-        return ch.toPumpRate(if (profile != null) constraintsChecker.getMaxBasalAllowed(profile).value() else hardLimits.maxBasal()).cU
     }
 
     private suspend fun pair(deviceName: String, deviceAddress: String) {
