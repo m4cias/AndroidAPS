@@ -60,7 +60,6 @@ class EquilManagerTest : TestBaseWithProfile() {
     @Mock private lateinit var pumpSync: PumpSync
     @Mock private lateinit var equilBLE: EquilBLE
     @Mock private lateinit var equilPlainBLE: EquilPlainBLE
-    @Mock private lateinit var commandFactory: EquilCommandFactory
     @Mock private lateinit var equilHistoryRecordDao: EquilHistoryRecordDao
     @Mock private lateinit var equilHistoryPumpDao: EquilHistoryPumpDao
     @Mock lateinit var bolusProgressData: BolusProgressData
@@ -84,7 +83,7 @@ class EquilManagerTest : TestBaseWithProfile() {
             pumpSync,
             equilBLE,
             equilPlainBLE,
-            commandFactory,
+            EquilCommandFactory(aapsLogger, preferences, dateUtil),
             equilHistoryRecordDao,
             equilHistoryPumpDao,
             pumpEnactResultProvider,

@@ -19,6 +19,7 @@ import app.aaps.core.interfaces.resources.ResourceHelper
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.rx.events.Event
 import app.aaps.core.interfaces.rx.events.EventShowDialog
+import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.interfaces.utils.HardLimits
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
@@ -75,11 +76,11 @@ internal class EquilWizardViewModelTest {
     @Mock private lateinit var rxBus: RxBus
     @Mock private lateinit var insulinManager: InsulinManager
     @Mock private lateinit var hardLimits: HardLimits
+    @Mock private lateinit var dateUtil: DateUtil
 
     // Concrete final / abstract classes -> mockito-kotlin mock() (Mockito 5 inline mock maker)
     private val equilPumpPlugin: EquilPumpPlugin = mock()
     private val equilManager: EquilManager = mock()
-    private val commandFactory: EquilCommandFactory = mock()
     private val equilHistoryRecordDao: EquilHistoryRecordDao = mock()
     private val bleTransport: EquilBleTransport = mock()
 
@@ -94,7 +95,8 @@ internal class EquilWizardViewModelTest {
         // a launched body runs it with mainDispatcher.scheduler.advanceUntilIdle().
         Dispatchers.setMain(mainDispatcher)
         sut = EquilWizardViewModel(
-            context, rh, aapsLogger, preferences, commandQueue, equilPumpPlugin, equilManager, commandFactory,
+            context, rh, aapsLogger, preferences, commandQueue, equilPumpPlugin, equilManager,
+            EquilCommandFactory(aapsLogger, preferences, dateUtil),
             pumpSync, persistenceLayer, equilHistoryRecordDao, constraintsChecker, ch, profileFunction,
             profileRepository, rxBus, insulinManager, bleTransport, hardLimits
         )

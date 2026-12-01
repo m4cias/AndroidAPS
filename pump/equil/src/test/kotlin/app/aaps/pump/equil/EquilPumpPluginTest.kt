@@ -48,7 +48,6 @@ class EquilPumpPluginTest : TestBaseWithProfile() {
 
     @Mock lateinit var commandQueue: CommandQueue
     @Mock lateinit var equilManager: EquilManager
-    @Mock lateinit var commandFactory: EquilCommandFactory
     @Mock lateinit var pumpSync: PumpSync
     @Mock lateinit var protectionCheck: ProtectionCheck
     @Mock lateinit var blePreCheck: BlePreCheck
@@ -67,7 +66,7 @@ class EquilPumpPluginTest : TestBaseWithProfile() {
         equilPumpPlugin =
             EquilPumpPlugin(
                 aapsLogger, rh, preferences, commandQueue, rxBus, context,
-                pumpSync, equilManager, commandFactory, pumpEnactResultProvider, constraintsChecker, ch, notificationManager, protectionCheck, blePreCheck, config
+                pumpSync, equilManager, EquilCommandFactory(aapsLogger, preferences, dateUtil), pumpEnactResultProvider, constraintsChecker, ch, notificationManager, protectionCheck, blePreCheck, config
             )
     }
 
