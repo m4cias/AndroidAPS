@@ -16,7 +16,7 @@ import app.aaps.pump.equil.manager.plain.PlainMessage
  * Payload: `01 05` + int32_le(useTime) + int32_le(autoCloseTime) + uint16_le(lowAlarm) +
  * uint16_le(fastBolus) + uint16_le(occlusion) + uint16_le(insulinUnit) + uint16_le(basalThreshold) +
  * uint16_le(bolusThreshold). The remote sends `01 05 00 00 00 00 00 00 00 00 40 06 A0 00 00 00 00 00
- * F0 00 40 06`, i.e. lowAlarm 1600, occlusion 0x00A0, insulinUnit 0, basalThreshold 0x00F0,
+ * F0 00 40 06`, i.e. lowAlarm 1600, fastBolus 160, occlusion 0, insulinUnit 0, basalThreshold 240,
  * bolusThreshold 1600.
  */
 class PlainSettingSet(
@@ -56,16 +56,16 @@ class PlainSettingSet(
 
     companion object {
 
-        /** The low reservoir alarm threshold the remote writes, in 0.00625 U steps. */
+        /** The low reservoir alarm threshold the remote writes, in 0.00625 U steps: 0x0640 = 1600. */
         const val LOW_ALARM = 1600
 
-        /** The fast-bolus flag the remote writes. */
-        const val FAST_BOLUS = 0
+        /** The fast-bolus flag the remote writes: 0x00A0 = 160. */
+        const val FAST_BOLUS = 0x00A0
 
-        /** The occlusion alarm threshold the remote writes. */
-        const val OCCLUSION = 0x00A0
+        /** The occlusion alarm threshold the remote writes: 0. */
+        const val OCCLUSION = 0
 
-        /** The insulin unit size the remote writes. */
+        /** The insulin unit size the remote writes: 0. */
         const val INSULIN_UNIT = 0
     }
 }

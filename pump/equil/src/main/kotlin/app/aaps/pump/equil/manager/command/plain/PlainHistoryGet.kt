@@ -52,7 +52,7 @@ class PlainHistoryGet(
     override val port: String = EquilPlainPorts.HISTORY
 
     override fun requestData(): ByteArray =
-        byteArrayOf(0x02, EquilPlainPorts.SUB_HISTORY_GET.toByte()) + Utils.intToBytes(currentIndex)
+        byteArrayOf(0x02, EquilPlainPorts.SUB_HISTORY_GET.toByte()) + Utils.intToTwoBytes(currentIndex)
 
     override fun onReply(reply: PlainMessage) {
         if (!reply.isData || reply.sub != EquilPlainPorts.SUB_HISTORY_GET) {

@@ -88,12 +88,13 @@ class PlainCommandWireTest {
 
     @Test
     fun `setting set writes the remote's thresholds`() {
-        // The remote's own values: lowAlarm 1600, occlusion 0x00A0, basalThreshold 0x00F0,
-        // bolusThreshold 1600. Utils.decodeSpeedToUH maps 10.0 U to 1600 and 1.5 U to 240.
+        // The remote's own values: lowAlarm 1600, fastBolus 160, occlusion 0, insulinUnit 0,
+        // basalThreshold 240, bolusThreshold 1600. Utils.decodeSpeedToUH maps 10.0 U to 1600 and
+        // 1.5 U to 240.
         val cmd = PlainSettingSet(10.0, 1.5, aapsLogger, preferences, equilManager)
         assertEquals(EquilPlainPorts.COMMAND, cmd.port)
         // Capture message 11: 0404 21b9 9d25 010500000000000000004006a00000000000f0004006
-        assertEquals("01050000000000000000400600A0000000F0004006", body(cmd))
+        assertEquals("010500000000000000004006A00000000000F0004006", body(cmd))
     }
 
     @Test
