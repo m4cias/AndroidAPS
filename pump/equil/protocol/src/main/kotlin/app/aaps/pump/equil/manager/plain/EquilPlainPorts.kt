@@ -47,6 +47,12 @@ object EquilPlainPorts {
     const val SUB_INSULIN_GET = 0x07
     const val SUB_UNLABELLED_0A = 0x0A
     const val SUB_ALARM_SET = 0x0B
+
+    /**
+     * The running mode read keeps the encrypted protocol's sub-code. The remote's own `02 01 FF` on
+     * port `0404` is a different, unlabelled read - it answers a 4-byte value that is 1 during the
+     * prime and 0 after it - so it is not the running mode and the driver does not use it.
+     */
     const val SUB_RUNNING_MODE_GET = 0x00
     const val SUB_SERIAL_ECHO = 0x03
 

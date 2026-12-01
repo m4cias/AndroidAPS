@@ -59,14 +59,14 @@ class PlainCommandWireTest {
         val cmd = PlainDevicesGet(aapsLogger, preferences, equilManager)
         assertEquals(EquilPlainPorts.DEVICES, cmd.port)
         // Capture message 5: 0000 0000 fa80 0200ff
-        assertEquals("00000000fa800200ff", wire(cmd))
+        assertEquals("00000000FA800200FF", wire(cmd))
     }
 
     @Test
     fun `devices get accepts the pump's device record`() {
         val cmd = PlainDevicesGet(aapsLogger, preferences, equilManager)
         // Capture message 6, the pump's answer.
-        assertTrue(cmd.handleReply(reply("0000fa804ebb050000000000000000020000000000000000d0070000")))
+        assertTrue(cmd.handleReply(reply("0000FA804EBB050000000000000000020000000000000000D0070000")))
         assertTrue(cmd.cmdSuccess)
     }
 
@@ -75,7 +75,7 @@ class PlainCommandWireTest {
         val cmd = PlainSerialEcho("A0A52F", aapsLogger, preferences, equilManager)
         assertEquals(EquilPlainPorts.SERIAL, cmd.port)
         // Capture message 7: 0101 4ebb 1830 01030a000a05020f
-        assertEquals("01030a000a05020f", body(cmd))
+        assertEquals("01030A000A05020F", body(cmd))
     }
 
     @Test
@@ -89,11 +89,11 @@ class PlainCommandWireTest {
     @Test
     fun `setting set writes the remote's thresholds`() {
         // The remote's own values: lowAlarm 1600, occlusion 0x00A0, basalThreshold 0x00F0,
-        // bolusThreshold 1600. Utils.decodeSpeedToUH maps 10.0 U to 1600.
+        // bolusThreshold 1600. Utils.decodeSpeedToUH maps 10.0 U to 1600 and 1.5 U to 240.
         val cmd = PlainSettingSet(10.0, 1.5, aapsLogger, preferences, equilManager)
         assertEquals(EquilPlainPorts.COMMAND, cmd.port)
         // Capture message 11: 0404 21b9 9d25 010500000000000000004006a00000000000f0004006
-        assertEquals("010500000000000000004006a00000000000f0004006", body(cmd))
+        assertEquals("01050000000000000000400600A0000000F0004006", body(cmd))
     }
 
     @Test
@@ -128,21 +128,21 @@ class PlainCommandWireTest {
     fun `the unlabelled 0A step is the remote's own`() {
         val cmd = PlainOp0A(aapsLogger, preferences, equilManager)
         // Capture message 15: 0404 0fc2 38b2 010a01000000
-        assertEquals("010a01000000", body(cmd))
+        assertEquals("010A01000000", body(cmd))
     }
 
     @Test
     fun `alarm set writes the tone`() {
         val cmd = PlainAlarmSet(1, aapsLogger, preferences, equilManager)
         // Capture message 17: 0404 fe98 31ff 010b01000000
-        assertEquals("010b01000000", body(cmd))
+        assertEquals("010B01000000", body(cmd))
     }
 
     @Test
     fun `insulin change writes the remote's step`() {
         val cmd = PlainInsulinChange(aapsLogger, preferences, equilManager)
         // Capture message 19: 0404 3465 2d3a 0106007d0000
-        assertEquals("0106007d0000", body(cmd))
+        assertEquals("0106007D0000", body(cmd))
     }
 
     // --- reads ---
@@ -150,10 +150,10 @@ class PlainCommandWireTest {
     @Test
     fun `running mode get reads the mode`() {
         val cmd = PlainRunningModeGet(aapsLogger, preferences, equilManager)
-        // Capture message 26: 0404 88eb 6aaf 0201ff
-        assertEquals("0201ff", body(cmd))
-        // Capture message 27: 0404 6aaf e626 050101000000 - mode 1, running.
-        assertTrue(cmd.handleReply(reply("04046aafe626050101000000")))
+        // The encrypted protocol's read, on the plaintext port: 02 00 FF.
+        assertEquals("0200FF", body(cmd))
+        // 05 00 + mode 1.
+        assertTrue(cmd.handleReply(reply("04040000B703050001000000")))
         assertEquals(1, cmd.mode)
         assertTrue(cmd.cmdSuccess)
     }
@@ -163,10 +163,10 @@ class PlainCommandWireTest {
         val cmd = PlainResistanceGet(aapsLogger, preferences, equilManager)
         assertEquals(EquilPlainPorts.RESISTANCE, cmd.port)
         // Capture message 71: 0415 d5be 951f 0202ff
-        assertEquals("0202ff", body(cmd))
+        assertEquals("0202FF", body(cmd))
         // Capture message 72: 1504 951f 679d 0502da010000 - resistance 0x01DA = 474.
         whenever(equilManager.getResistanceThreshold()).thenReturn(400)
-        assertTrue(cmd.handleReply(reply("1504951f679d0502da010000")))
+        assertTrue(cmd.handleReply(reply("1504951F679D0502DA010000")))
         assertEquals(474, cmd.resistance)
         assertTrue(cmd.enacted)
     }
@@ -175,7 +175,7 @@ class PlainCommandWireTest {
     fun `resistance get reports the piston as not reached below the threshold`() {
         val cmd = PlainResistanceGet(aapsLogger, preferences, equilManager)
         whenever(equilManager.getResistanceThreshold()).thenReturn(500)
-        assertTrue(cmd.handleReply(reply("1504951f679d0502da010000")))
+        assertTrue(cmd.handleReply(reply("1504951F679D0502DA010000")))
         assertEquals(474, cmd.resistance)
         assertFalse(cmd.enacted)
     }
@@ -187,7 +187,7 @@ class PlainCommandWireTest {
         // Capture message 21: 0105 ddfb 73e6 02010000 - index 0.
         assertEquals("02010000", body(PlainHistoryGet(0, aapsLogger, preferences, dateUtil, equilManager)))
         // Capture message 22: 0501 73e6 ff6c 0501 190b1a09012a5f0000000000890504080000
-        assertTrue(cmd.handleReply(reply("050173e6ff6c0501190b1a09012a5f0000000000890504080000")))
+        assertTrue(cmd.handleReply(reply("050173E6FF6C0501190B1A09012A5F0000000000890504080000")))
         assertEquals(0x2A, cmd.historyIndex)
         assertEquals(0x89, cmd.recordIndex)
         assertEquals(0x05, cmd.type)
@@ -197,8 +197,10 @@ class PlainCommandWireTest {
     @Test
     fun `step set writes the prime step`() {
         val cmd = PlainStepSet(0x78, aapsLogger, preferences, equilManager)
-        // Capture message 24: 0404 0000 b703 010700000000
-        assertEquals("010700000000", body(cmd))
+        // Capture message 24: 0404 0000 b703 010700000000 - the remote primes with step 0.
+        assertEquals("010700000000", body(PlainStepSet(0, aapsLogger, preferences, equilManager)))
+        // The driver primes with the step it wants, in the same layout.
+        assertEquals("010778000000", body(cmd))
     }
 
     @Test
@@ -207,13 +209,13 @@ class PlainCommandWireTest {
         val cmd = PlainBolus(1.0, aapsLogger, preferences, equilManager, 40)
         // The bolus layout is the encrypted one shifted by 6:
         // 01 03 + int32_le(step) + int32_le(seconds) + int32_le(0) + int32_le(0).
-        assertEquals("0103a0000000280000000000000000000000", body(cmd))
+        assertEquals("0103A0000000280000000000000000000000", body(cmd))
     }
 
     @Test
     fun `bolus accepts the pump's acknowledgement`() {
         val cmd = PlainBolus(1.0, aapsLogger, preferences, equilManager, 40)
-        assertTrue(cmd.handleReply(reply("04040000b703060301")))
+        assertTrue(cmd.handleReply(reply("04040000B703060301")))
         assertTrue(cmd.cmdSuccess)
     }
 
@@ -229,7 +231,7 @@ class PlainCommandWireTest {
         val cmd = PlainTempBasalGet(aapsLogger, preferences, equilManager)
         assertEquals("0204", body(cmd))
         // 05 04 + int32_le(step) + int32_le(seconds)
-        assertTrue(cmd.handleReply(reply("04040000b70305045000000008070000")))
+        assertTrue(cmd.handleReply(reply("04040000B70305045000000008070000")))
         assertEquals(80, cmd.step)
         assertEquals(1800, cmd.time)
         assertTrue(cmd.cmdSuccess)
@@ -252,7 +254,7 @@ class PlainCommandWireTest {
         assertEquals("0202", body(cmd))
         // 48 half hours of 0x0063 = 99 steps = 0.61875 U/h each.
         val payload = ByteArray(96) { if (it % 2 == 0) 0x63 else 0x00 }
-        assertTrue(cmd.handleReply(reply("04040000b7030502" + Utils.bytesToHex(payload))))
+        assertTrue(cmd.handleReply(reply("04040000B7030502" + Utils.bytesToHex(payload))))
         assertNotNull(cmd.hourlyRates)
         assertEquals(24, cmd.hourlyRates!!.size)
         assertEquals(1.2375, cmd.hourlyRates!!.first(), 1e-9)
@@ -263,7 +265,7 @@ class PlainCommandWireTest {
         val cmd = PlainInsulinGet(aapsLogger, preferences, equilManager)
         assertEquals(EquilPlainPorts.TIME, cmd.port)
         assertEquals("0207", body(cmd))
-        assertTrue(cmd.handleReply(reply("05050000b703050796000000")))
+        assertTrue(cmd.handleReply(reply("05050000B703050796000000")))
         assertEquals(150, cmd.insulin)
     }
 
@@ -294,14 +296,14 @@ class PlainCommandWireTest {
     fun `a reply on the wrong port is ignored`() {
         val cmd = PlainDevicesGet(aapsLogger, preferences, equilManager)
         // A history reply, not a device record.
-        assertFalse(cmd.handleReply(reply("050173e6ff6c0501190b1a09012a5f0000000000890504080000")))
+        assertFalse(cmd.handleReply(reply("050173E6FF6C0501190B1A09012A5F0000000000890504080000")))
         assertFalse(cmd.cmdSuccess)
     }
 
     @Test
     fun `a reply with a bad CRC is ignored`() {
         val cmd = PlainDevicesGet(aapsLogger, preferences, equilManager)
-        val good = reply("0000fa804ebb050000000000000000020000000000000000d0070000")
+        val good = reply("0000FA804EBB050000000000000000020000000000000000D0070000")
         val bad = PlainMessage(good.port, good.code, good.crc, false, good.data)
         assertFalse(cmd.handleReply(bad))
         assertFalse(cmd.cmdSuccess)

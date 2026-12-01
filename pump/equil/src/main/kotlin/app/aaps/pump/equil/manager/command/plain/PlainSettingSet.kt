@@ -37,7 +37,7 @@ class PlainSettingSet(
         Utils.intToBytes(0),                       // useTime
         Utils.intToBytes(0),                       // autoCloseTime
         Utils.intToTwoBytes(LOW_ALARM),            // lowAlarm
-        Utils.intToTwoBytes(0),                    // fastBolus
+        Utils.intToTwoBytes(FAST_BOLUS),           // fastBolus
         Utils.intToTwoBytes(OCCLUSION),            // occlusion
         Utils.intToTwoBytes(INSULIN_UNIT),         // insulinUnit
         Utils.intToTwoBytes(basalThresholdStep),   // basalThreshold
@@ -58,6 +58,9 @@ class PlainSettingSet(
 
         /** The low reservoir alarm threshold the remote writes, in 0.00625 U steps. */
         const val LOW_ALARM = 1600
+
+        /** The fast-bolus flag the remote writes. */
+        const val FAST_BOLUS = 0
 
         /** The occlusion alarm threshold the remote writes. */
         const val OCCLUSION = 0x00A0

@@ -40,10 +40,10 @@ class PlainSerialEcho(
 
     override fun getEventType(): EquilHistoryRecord.EventType? = null
 
-    /** `A0A52F` -> `0A 00 0A 05 02 0F`, the same encoding the advertisement carries. */
+    /** `A0A52F` -> `0A 00 0A 05 02 0F`: each character becomes one nibble, prefixed with `0`. */
     private fun bcdSerial(): ByteArray {
         val digits = serialNumber.filter { it.isLetterOrDigit() }
         require(digits.length % 2 == 0) { "serial must have an even number of characters, was '$serialNumber'" }
-        return Utils.hexStringToBytes(digits)
+        return Utils.hexStringToBytes(digits.map { "0$it" }.joinToString(""))
     }
 }
