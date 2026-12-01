@@ -571,7 +571,7 @@ class EquilWizardViewModel(
 
     private fun plaintextMaxBolus(): Double = ch.toPump(constraintsChecker.getMaxBolusAllowed().value()).cU
 
-    private fun plaintextMaxBasal(): Double {
+    private suspend fun plaintextMaxBasal(): Double {
         val profile = pumpSync.expectedPumpState().profile
         return ch.toPumpRate(if (profile != null) constraintsChecker.getMaxBasalAllowed(profile).value() else hardLimits.maxBasal()).cU
     }
