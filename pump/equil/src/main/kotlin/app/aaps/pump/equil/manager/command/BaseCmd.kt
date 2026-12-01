@@ -55,7 +55,7 @@ abstract class BaseCmd(
     abstract fun decode(): EquilResponse?
     abstract fun decodeConfirm(): EquilResponse?
 
-    abstract fun getEventType(): EquilHistoryRecord.EventType?
+    abstract override fun getEventType(): EquilHistoryRecord.EventType?
 
     override val statusDescription: String = this.javaClass.getSimpleName()
 

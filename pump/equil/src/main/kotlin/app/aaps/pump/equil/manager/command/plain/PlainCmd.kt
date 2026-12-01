@@ -45,7 +45,7 @@ abstract class PlainCmd(
     /** Called with the pump's reply. Set [cmdSuccess] when the command did what it should. */
     abstract fun onReply(reply: PlainMessage)
 
-    abstract fun getEventType(): EquilHistoryRecord.EventType?
+    abstract override fun getEventType(): EquilHistoryRecord.EventType?
 
     override var cmdSuccess: Boolean = false
     override var failed: Boolean = false
