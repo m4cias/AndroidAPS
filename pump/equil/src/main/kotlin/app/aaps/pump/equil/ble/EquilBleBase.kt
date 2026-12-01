@@ -167,7 +167,7 @@ abstract class EquilBleBase(
         dataList = ArrayList()
         aapsLogger.debug(LTag.PUMPBTCOMM, "nextCmd===== ${baseCmd?.statusDescription}====")
         baseCmd?.let { baseCmd ->
-            equilResponse = baseCmd.nextResponse()
+                equilResponse = continuationFor(baseCmd)
             aapsLogger.debug(LTag.PUMPBTCOMM, "nextCmd===== $baseCmd===${equilResponse?.send}")
             if ((equilResponse?.send?.size ?: 0) == 0) {
                 aapsLogger.debug(LTag.PUMPBTCOMM, "equilResponse is null")
@@ -177,6 +177,14 @@ abstract class EquilBleBase(
             writeData()
         }
     }
+
+        /**
+         * The packets of a request that follows another on an open link.
+         *
+         * The encrypted protocol gives a command a distinct follow-up that continues the same exchange;
+         * the plaintext protocol has no such step, so its link sends a fresh request instead.
+         */
+        protected open fun continuationFor(cmd: EquilCommand): EquilResponse? = cmd.nextResponse()
 
     fun disconnect() {
         isConnected = false

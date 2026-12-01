@@ -2,7 +2,9 @@ package app.aaps.pump.equil.ble
 
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.rx.bus.RxBus
+import app.aaps.pump.equil.manager.EquilResponse
 import app.aaps.pump.equil.manager.command.plain.PlainCmd
+import app.aaps.pump.equil.manager.plain.EquilPlainCodec
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -31,9 +33,22 @@ class EquilPlainBLE(
     /**
      * Carry the code forward. The pump echoes the request's CRC-16 in the reply's `code` field, so the
      * next request must carry the reply's own CRC-16, not the one it echoed.
+     *
+     * The packet counter continues too, as it does on the remote: it counts the messages on the link,
+     * not the packets of one message.
      */
     override fun carrySession(prev: EquilCommand, cmd: EquilCommand) {
-        val reply = (prev as? PlainCmd)?.reply
-        cmd.runCode = app.aaps.pump.equil.manager.plain.EquilPlainCodec.nextCode(reply)
+        val prevPlain = prev as? PlainCmd
+        val plain = cmd as? PlainCmd
+        cmd.runCode = EquilPlainCodec.nextCode(prevPlain?.reply)
+        if (prevPlain != null && plain != null) {
+            plain.index = (prevPlain.index + 1) and 0x3F
+        }
     }
+
+    /**
+     * The plaintext protocol has no follow-up step: a command that follows another on an open link is
+     * a fresh request, carrying the code and the counter of the one before it.
+     */
+    override fun continuationFor(cmd: EquilCommand): EquilResponse? = cmd.firstResponse()
 }
