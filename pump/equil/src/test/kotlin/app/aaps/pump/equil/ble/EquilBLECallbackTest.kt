@@ -258,7 +258,7 @@ class EquilBLECallbackTest : TestBase() {
         // Known address: connect directly and scan only for the advertisement.
         equilBLE.connect("test")
 
-        verify(handler).sendEmptyMessageDelayed(EquilBLE.TIME_OUT_WHAT, EquilConst.EQUIL_ADVERT_SCAN_TIME_OUT)
+        verify(handler).sendEmptyMessageDelayed(EquilBleBase.TIME_OUT_WHAT, EquilConst.EQUIL_ADVERT_SCAN_TIME_OUT)
     }
 
     @Test
@@ -272,7 +272,7 @@ class EquilBLECallbackTest : TestBase() {
         equilBLE.writeCmd(CmdRunningModeGet(aapsLogger, mock(), equilManager))
 
         verify(scanner).startScan()
-        verify(handler, never()).sendEmptyMessageDelayed(eq(EquilBLE.TIME_OUT_WHAT), any())
+        verify(handler, never()).sendEmptyMessageDelayed(eq(EquilBleBase.TIME_OUT_WHAT), any())
     }
 
     // --- onDescriptorWritten ---

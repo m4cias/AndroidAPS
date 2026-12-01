@@ -31,27 +31,27 @@ class EquilBLETest : TestBase() {
 
     @Test
     fun `TIME_OUT_WHAT constant should have correct value`() {
-        assertEquals(0x12, EquilBLE.TIME_OUT_WHAT)
+        assertEquals(0x12, EquilBleBase.TIME_OUT_WHAT)
     }
 
     @Test
     fun `TIME_OUT_CONNECT_WHAT constant should have correct value`() {
-        assertEquals(0x13, EquilBLE.TIME_OUT_CONNECT_WHAT)
+        assertEquals(0x13, EquilBleBase.TIME_OUT_CONNECT_WHAT)
     }
 
     @Test
     fun `TIME_OUT_WHAT should equal 18 in decimal`() {
-        assertEquals(18, EquilBLE.TIME_OUT_WHAT)
+        assertEquals(18, EquilBleBase.TIME_OUT_WHAT)
     }
 
     @Test
     fun `TIME_OUT_CONNECT_WHAT should equal 19 in decimal`() {
-        assertEquals(19, EquilBLE.TIME_OUT_CONNECT_WHAT)
+        assertEquals(19, EquilBleBase.TIME_OUT_CONNECT_WHAT)
     }
 
     @Test
     fun `constants should be different values`() {
-        assert(EquilBLE.TIME_OUT_WHAT != EquilBLE.TIME_OUT_CONNECT_WHAT)
+        assert(EquilBleBase.TIME_OUT_WHAT != EquilBleBase.TIME_OUT_CONNECT_WHAT)
     }
 
     @Test
