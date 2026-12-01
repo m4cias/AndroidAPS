@@ -147,6 +147,7 @@ abstract class EquilBleBase(
         baseCmd?.let { baseCmd ->
             synchronized(baseCmd) {
                 baseCmd.cmdSuccess = false
+                baseCmd.failed = true
                 baseCmd.notifyAll()
             }
         }
@@ -209,6 +210,28 @@ abstract class EquilBleBase(
 
     var autoScan = true
 
+    // --- Driver stop ---
+
+    /** Set while the driver is stopped: no scan and no new link, see [stop]. */
+    @Volatile var stopped = false
+        private set
+
+    /**
+     * The driver stops, so the link closes and no new one opens until [start]. A command that still runs fails at
+     * once. Before, it connected again for a driver that was gone, and that driver went on writing its pump state into
+     * the settings.
+     */
+    fun stop() {
+        aapsLogger.debug(LTag.PUMPBTCOMM, "Driver stopped: link closed, no new one")
+        stopped = true
+        bleConnectErrorForResult()
+        disconnect()
+    }
+
+    fun start() {
+        stopped = false
+    }
+
     protected fun findEquil(mac: String) {
         if (mac.isEmpty()) return
         if (isConnected) return
@@ -220,7 +243,7 @@ abstract class EquilBleBase(
         // Guard against the scan emitting the same device multiple times (and other re-entrant
         // calls): only one connect attempt per session, reset on disconnect(). Prevents stacking
         // overlapping GATT clients. See also the close-before-connect guard in EquilBleTransportImpl.
-        if (connectInitiated) return
+        if (connectInitiated || stopped) return
         connectInitiated = true
         val runnable = Runnable {
             aapsLogger.debug(LTag.PUMPCOMM, "connectEquil======")
@@ -262,6 +285,11 @@ abstract class EquilBleBase(
     fun writeCmd(cmd: EquilCommand) {
         aapsLogger.debug(LTag.PUMPCOMM, "writeCmd $cmd")
         this.baseCmd = cmd
+        if (stopped) {
+            aapsLogger.debug(LTag.PUMPCOMM, "Driver stopped: $cmd not sent")
+            bleConnectErrorForResult()
+            return
+        }
         val mac: String = macFor(cmd)
         autoScan = autoScanFor(cmd)
         if (isConnected) {
@@ -383,7 +411,7 @@ abstract class EquilBleBase(
     private fun startScan() {
         macAddress = equilManager?.equilState?.address
         aapsLogger.debug(LTag.PUMPBTCOMM, "startScan====$startTrue====$macAddress===")
-        if (macAddress.isNullOrEmpty()) return
+        if (macAddress.isNullOrEmpty() || stopped) return
         if (startTrue) return
         startTrue = true
         connecting = true
@@ -421,7 +449,7 @@ abstract class EquilBleBase(
 
     fun connect(from: String) {
         aapsLogger.debug(LTag.PUMPCOMM, "connect====connecting=$connecting====isConnected=$isConnected from $from")
-        if (connecting || isConnected) {
+        if (connecting || isConnected || stopped) {
             return
         }
         baseCmd = null
