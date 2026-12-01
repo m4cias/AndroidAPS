@@ -103,11 +103,8 @@ class EquilPlainBLETest {
         val sent = argumentCaptor<ByteArray>()
         // Once for the first command, once for the second.
         verify(gatt, org.mockito.kotlin.times(2)).writeCharacteristic(sent.capture())
-            // A resistance read is short enough for one packet.
-            val packet = sent.lastValue
-            assertEquals(1, sent.allValues.size)
-            // The resistance read is `02 02 FF` on port 0415, carrying the code of the reply before it.
-            val wire = EquilPlainCodec.reassemble(listOf(packet))
+            // A resistance read is short enough for one packet, so the last captured write is its whole wire.
+            val wire = EquilPlainCodec.reassemble(listOf(sent.lastValue))
             assertEquals("0415", Utils.bytesToHex(wire.copyOfRange(0, 2)))
             assertEquals("4EBB", Utils.bytesToHex(wire.copyOfRange(2, 4)))
             assertEquals("0202FF", Utils.bytesToHex(wire.copyOfRange(6, wire.size)))
