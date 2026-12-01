@@ -26,6 +26,8 @@ class PlainBasalSet(
 
     override val port: String = EquilPlainPorts.COMMAND
 
+    override val writtenBasalSchedule: app.aaps.pump.equil.driver.definition.BasalSchedule get() = basalSchedule
+
     override fun requestData(): ByteArray {
         val entries = basalSchedule.getEntries()
         val rates = ByteArray(entries.size * 4)

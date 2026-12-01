@@ -24,7 +24,7 @@ class PlainBasalGet(
 ) : PlainCmd(System.currentTimeMillis(), aapsLogger, preferences, equilManager) {
 
     /** The insulin of each hour of the day from midnight, in U/h, as the pump reported it. */
-    var hourlyRates: List<Double>? = null
+    override var hourlyRates: List<Double>? = null
         private set
 
     override val port: String = EquilPlainPorts.COMMAND

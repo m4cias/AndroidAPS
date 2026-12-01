@@ -13,7 +13,7 @@ import app.aaps.pump.equil.manager.EquilPacketCodec
 import app.aaps.pump.equil.manager.EquilResponse
 
 abstract class BaseCmd(
-    val createTime: Long,
+    override val createTime: Long,
     val aapsLogger: AAPSLogger,
     val preferences: Preferences,
     val equilManager: EquilManager
@@ -29,17 +29,17 @@ abstract class BaseCmd(
     @Volatile override var cmdSuccess: Boolean = false
 
     /** The link failed before the answer came: nothing more will come for this command. */
-    @Volatile var failed: Boolean = false
+    @Volatile override var failed: Boolean = false
 
     /**
      * The command itself went to the pump, after the pump opened the exchange. Without an answer after that the pump
      * may have done it. Before it, the pump cannot have.
      */
-    @Volatile var commandSent: Boolean = false
+    @Volatile override var commandSent: Boolean = false
 
     /** When [commandSent] became true. The pump cannot act on the command before it. */
-    @Volatile var commandSentAt: Long = 0
-    var enacted = true
+    @Volatile override var commandSentAt: Long = 0
+    override var enacted = true
     var response: EquilResponse? = null
     override var runPwd: String? = null
     override var runCode: String? = null

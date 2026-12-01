@@ -47,6 +47,7 @@ import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.compose.icons.IcPluginEquil
 import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
+import app.aaps.pump.equil.ble.EquilCommand
 import app.aaps.pump.equil.compose.EquilComposeContent
 import app.aaps.pump.equil.data.BolusProfile
 import app.aaps.pump.equil.data.RunMode
@@ -60,14 +61,9 @@ import app.aaps.pump.equil.keys.EquilBooleanKey
 import app.aaps.pump.equil.keys.EquilBooleanPreferenceKey
 import app.aaps.pump.equil.keys.EquilIntPreferenceKey
 import app.aaps.pump.equil.keys.EquilStringKey
+import app.aaps.pump.equil.manager.EquilCommandFactory
 import app.aaps.pump.equil.manager.EquilManager
-import app.aaps.pump.equil.manager.command.BaseCmd
-import app.aaps.pump.equil.manager.command.CmdAlarmSet
-import app.aaps.pump.equil.manager.command.CmdBasalGet
 import app.aaps.pump.equil.manager.command.CmdBasalSet
-import app.aaps.pump.equil.manager.command.CmdDevicesGet
-import app.aaps.pump.equil.manager.command.CmdSettingSet
-import app.aaps.pump.equil.manager.command.CmdTimeSet
 import app.aaps.pump.equil.manager.customCommands.CmdCancelStaleTempBasal
 import app.aaps.pump.equil.manager.customCommands.CmdModeAndHistoryGet
 import dev.zacsweers.metro.AppScope
@@ -104,6 +100,7 @@ class EquilPumpPlugin(
     private val context: Context,
     private val pumpSync: PumpSync,
     private val equilManager: EquilManager,
+    private val commandFactory: EquilCommandFactory,
     private val pumpEnactResultProvider: () -> PumpEnactResult,
     private val constraintsChecker: ConstraintsChecker,
     private val ch: ConcentrationHelper,
@@ -171,7 +168,7 @@ class EquilPumpPlugin(
             }
         preferences.observe(EquilIntPreferenceKey.EquilTone).drop(1).collectResilient(newScope, aapsLogger, LTag.PUMP) {
             val mode = preferences.get(EquilIntPreferenceKey.EquilTone)
-            val r = commandQueue.customCommand(CmdAlarmSet(mode, aapsLogger, preferences, equilManager))
+            val r = commandQueue.customCommand(commandFactory.alarmSet(mode, equilManager))
             if (r.success) rxBus.send(EventShowSnackbar(rh.gs(R.string.equil_pump_updated), EventShowSnackbar.Type.Info))
             else rxBus.send(EventShowSnackbar(rh.gs(R.string.equil_error), EventShowSnackbar.Type.Error))
         }
@@ -193,7 +190,7 @@ class EquilPumpPlugin(
         val maxBolus = ch.toPump(constraintsChecker.getMaxBolusAllowed().value()).cU
         val maxBasal = ch.toPumpRate(max(preferences.get(DoubleKey.ApsMaxBasal), profile.getMaxDailyBasal())).cU
         val r = commandQueue.customCommand(
-            CmdSettingSet(maxBolus, maxBasal, aapsLogger, preferences, equilManager)
+            commandFactory.settingSet(maxBolus, maxBasal, equilManager)
         )
         if (r.success) rxBus.send(EventShowSnackbar(rh.gs(R.string.equil_pump_updated), EventShowSnackbar.Type.Info))
         else rxBus.send(EventShowSnackbar(rh.gs(R.string.equil_error), EventShowSnackbar.Type.Error))
@@ -248,7 +245,7 @@ class EquilPumpPlugin(
             equilManager.endTempBasalThePumpDoesNotRun()
             // Queue-worker deadlock guard — don't unwrap the .launch. See CommandQueue kdoc.
             pluginScope.launch(start = CoroutineStart.UNDISPATCHED) { commandQueue.customCommand(CmdModeAndHistoryGet()) }
-            pluginScope.launch(start = CoroutineStart.UNDISPATCHED) { commandQueue.customCommand(CmdDevicesGet(aapsLogger, preferences, equilManager)) }
+            pluginScope.launch(start = CoroutineStart.UNDISPATCHED) { commandQueue.customCommand(commandFactory.devicesGet(equilManager)) }
         }
     }
 
@@ -266,10 +263,10 @@ class EquilPumpPlugin(
             // stale threshold), and paced by EQUIL_BLE_NEXT_CMD like every other chained-command site.
             val maxBolus = ch.toPump(constraintsChecker.getMaxBolusAllowed().value()).cU
             val maxBasal = ch.toPumpRate(max(preferences.get(DoubleKey.ApsMaxBasal), profile.getMaxDailyBasal())).cU
-            val settingResult = equilManager.executeCmd(CmdSettingSet(maxBolus, maxBasal, aapsLogger, preferences, equilManager))
+            val settingResult = equilManager.executeCmd(commandFactory.settingSet(maxBolus, maxBasal, equilManager))
             if (!settingResult.success) return settingResult
             SystemClock.sleep(EquilConst.EQUIL_BLE_NEXT_CMD)
-            val pumpEnactResult = equilManager.executeCmd(CmdBasalSet(basalSchedule, profile, aapsLogger, preferences, equilManager))
+            val pumpEnactResult = equilManager.executeCmd(commandFactory.basalSet(basalSchedule, profile, equilManager))
             if (pumpEnactResult.success) equilManager.setBasalSchedule(basalSchedule, readBasalFromPump())
             return pumpEnactResult
         }
@@ -287,7 +284,7 @@ class EquilPumpPlugin(
     /** The hourly rates the pump reports it runs, read right after a set (#2454). null when the read failed. */
     private fun readBasalFromPump(): List<Double>? {
         SystemClock.sleep(EquilConst.EQUIL_BLE_NEXT_CMD)
-        val basalGet = CmdBasalGet(aapsLogger, preferences, equilManager)
+        val basalGet = commandFactory.basalGet(equilManager)
         val result = equilManager.executeCmd(basalGet)
         if (!result.success) aapsLogger.warn(LTag.PUMPCOMM, "The basal could not be read after it was set: ${result.comment}")
         return if (result.success) basalGet.hourlyRates else null
@@ -401,7 +398,7 @@ class EquilPumpPlugin(
         aapsLogger.debug(LTag.PUMPCOMM, "executeCustomCommand $customCommand")
         var pumpEnactResult: PumpEnactResult? = null
 
-        if (customCommand is BaseCmd) pumpEnactResult = equilManager.executeCmd(customCommand)
+        if (customCommand is EquilCommand) pumpEnactResult = equilManager.executeCmd(customCommand)
         else if (customCommand is CmdModeAndHistoryGet) pumpEnactResult = equilManager.readModeAndHistory()
         else if (customCommand is CmdCancelStaleTempBasal) pumpEnactResult = runBlocking { cancelStaleTempBasal() }
         return pumpEnactResult
@@ -426,7 +423,7 @@ class EquilPumpPlugin(
 
     override suspend fun timezoneOrDSTChanged(timeChangeType: TimeChangeType) {
         aapsLogger.debug(LTag.PUMP, "DST and/or TimeZone changed event will be consumed by driver")
-        commandQueue.customCommand(CmdTimeSet(aapsLogger, preferences, equilManager))
+        commandQueue.customCommand(commandFactory.timeSet(equilManager))
     }
 
     override val isFakingTempsByExtendedBoluses: Boolean = false
@@ -565,6 +562,7 @@ class EquilPumpPlugin(
         items = listOf(
             EquilBooleanPreferenceKey.EquilAlarmBattery,
             EquilBooleanPreferenceKey.EquilAlarmInsulin,
+            EquilBooleanPreferenceKey.EquilPlaintext,
             EquilIntPreferenceKey.EquilTone,
             EquilIntPreferenceKey.EquilBolusSpeed
         ),

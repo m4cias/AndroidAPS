@@ -280,8 +280,7 @@ abstract class EquilBleBase(
         } else if (isConnected) {
             val prevCmd = preCmd
             if (prevCmd != null) {
-                cmd.runCode = prevCmd.runCode
-                cmd.runPwd = prevCmd.runPwd
+                carrySession(prevCmd, cmd)
                 nextCmd2()
             } else {
                 // GATT link opened by the queue's connect() phase, notifications already up: send this
@@ -312,8 +311,7 @@ abstract class EquilBleBase(
      */
     fun readHistory(cmd: EquilCommand): Boolean {
         if (isConnected && preCmd != null) {
-            cmd.runCode = preCmd!!.runCode
-            cmd.runPwd = preCmd!!.runPwd
+            carrySession(preCmd!!, cmd)
             this.baseCmd = cmd
             nextCmd2()
             preCmd = cmd
@@ -321,6 +319,19 @@ abstract class EquilBleBase(
         }
         aapsLogger.debug(LTag.PUMPCOMM, "readHistory: no open link, history not requested")
         return false
+    }
+
+    /**
+     * Hand the session of [prev] to [cmd], so the pump accepts it as a continuation of the same
+     * exchange rather than as a new one.
+     *
+     * The encrypted protocol carries a code and a password; the plaintext one only a code, which is
+     * the previous reply's CRC-16. Both are read from the command, so a subclass that keeps them
+     * elsewhere overrides this.
+     */
+    protected open fun carrySession(prev: EquilCommand, cmd: EquilCommand) {
+        cmd.runCode = prev.runCode
+        cmd.runPwd = prev.runPwd
     }
 
     private var equilResponse: EquilResponse? = null

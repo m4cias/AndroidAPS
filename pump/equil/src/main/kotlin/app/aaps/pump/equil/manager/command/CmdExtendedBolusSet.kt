@@ -19,6 +19,12 @@ class CmdExtendedBolusSet(
     var step: Int = 0
     var pumpTime: Int = 0
 
+    override val insulinAmount: Double get() = insulin
+    override val durationMinutes: Int get() = durationInMinutes
+    override val isCancel: Boolean get() = cancel
+    override val extendedStep: Int get() = step
+    override val extendedPumpTime: Int get() = pumpTime
+
     init {
         if (insulin != 0.0) {
             step = Utils.unitsToSteps(insulin)

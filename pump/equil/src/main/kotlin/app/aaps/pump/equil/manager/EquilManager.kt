@@ -24,6 +24,9 @@ import app.aaps.core.utils.waitMillis
 import app.aaps.pump.equil.EquilConst
 import app.aaps.pump.equil.R
 import app.aaps.pump.equil.ble.EquilBLE
+import app.aaps.pump.equil.ble.EquilBleBase
+import app.aaps.pump.equil.ble.EquilCommand
+import app.aaps.pump.equil.ble.EquilPlainBLE
 import app.aaps.pump.equil.data.BolusProfile
 import app.aaps.pump.equil.data.RunMode
 import app.aaps.pump.equil.database.BolusType
@@ -47,14 +50,6 @@ import app.aaps.pump.equil.keys.EquilIntPreferenceKey
 import app.aaps.pump.equil.keys.EquilStringKey
 import app.aaps.pump.equil.manager.Utils.bytesToInt
 import app.aaps.pump.equil.manager.Utils.internalDecodeSpeedToUH
-import app.aaps.pump.equil.manager.command.BaseCmd
-import app.aaps.pump.equil.manager.command.CmdBasalSet
-import app.aaps.pump.equil.manager.command.CmdExtendedBolusSet
-import app.aaps.pump.equil.manager.command.CmdHistoryGet
-import app.aaps.pump.equil.manager.command.CmdLargeBasalSet
-import app.aaps.pump.equil.manager.command.CmdRunningModeGet
-import app.aaps.pump.equil.manager.command.CmdTempBasalGet
-import app.aaps.pump.equil.manager.command.CmdTempBasalSet
 import app.aaps.pump.equil.manager.command.PumpEvent
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
@@ -92,6 +87,8 @@ class EquilManager(
     private val rh: ResourceHelper,
     private val pumpSync: PumpSync,
     private val equilBLE: EquilBLE,
+    private val equilPlainBLE: EquilPlainBLE,
+    private val commandFactory: EquilCommandFactory,
     private val equilHistoryRecordDao: EquilHistoryRecordDao,
     private val equilHistoryPumpDao: EquilHistoryPumpDao,
     private val pumpEnactResultProvider: () -> PumpEnactResult,
@@ -105,6 +102,10 @@ class EquilManager(
     private val runModeSyncMutex = Mutex()
     var equilState: EquilState? = null
         private set
+
+    /** The link for the protocol the user selected. */
+    private val ble: EquilBleBase
+        get() = if (commandFactory.plaintext) equilPlainBLE else equilBLE
 
     /** Guards the one-time read in [init]. */
     private var podStateLoaded = false
@@ -136,14 +137,15 @@ class EquilManager(
                 podStateLoaded = true
             }
         }
-        equilBLE.init(this)
+        // The transport holds one listener, so only the link of the selected protocol is initialised.
+        ble.init(this)
     }
 
     fun getEquilError(port: Int, type: Int, level: Int): String =
         PumpEvent.getErrorString(rh, port, type, level)
 
     fun closeBleAuto() {
-        equilBLE.closeBleAuto()
+        ble.closeBleAuto()
     }
 
     /** The driver stops: the link closes and no new one opens until [startLink], see `EquilBLE.stop`. */
@@ -152,17 +154,17 @@ class EquilManager(
     fun startLink() = equilBLE.start()
 
     fun connect() {
-        equilBLE.connect("EquilManager::connect")
+        ble.connect("EquilManager::connect")
     }
 
     fun getTempBasalPump(): PumpEnactResult {
         val result = pumpEnactResultProvider()
         try {
-            val command = CmdTempBasalGet(aapsLogger, preferences, this)
-            equilBLE.writeCmd(command)
+            val command = commandFactory.tempBasalGet(this)
+            ble.writeCmd(command)
             awaitAnswer(command)
             result.success = command.cmdSuccess
-            result.enacted(command.time != 0)
+            result.enacted(command.tempBasalTime != 0)
             SystemClock.sleep(EquilConst.EQUIL_BLE_NEXT_CMD)
         } catch (ex: Exception) {
             ex.printStackTrace()
@@ -177,7 +179,7 @@ class EquilManager(
      * scenario tests, where pairing hung at the password step. So the wait is for the answer itself, and a wake-up
      * without one does not end it.
      */
-    internal fun awaitAnswer(command: BaseCmd, timeoutMs: Long = command.timeOut.toLong()) {
+    internal fun awaitAnswer(command: EquilCommand, timeoutMs: Long = command.timeOut.toLong()) {
         val end = System.currentTimeMillis() + timeoutMs
         synchronized(command) {
             while (!command.cmdSuccess && !command.failed) {
@@ -219,10 +221,9 @@ class EquilManager(
     suspend fun setTempBasal(insulin: Double, time: Int, cancel: Boolean): PumpEnactResult {
         val result = pumpEnactResultProvider()
         try {
-            val command = CmdTempBasalSet(insulin, time, aapsLogger, preferences, this)
-            command.cancel = cancel
+            val command = commandFactory.tempBasalSet(insulin, time, cancel, this)
             val equilHistoryRecord = addHistory(command)
-            equilBLE.writeCmd(command)
+            ble.writeCmd(command)
             awaitAnswer(command)
             var applied = command.cmdSuccess
             // Without its answer AAPS knew nothing, while the pump may have done it: what the pump runs now decides.
@@ -281,9 +282,9 @@ class EquilManager(
         val result = pumpEnactResultProvider()
         try {
             val indexBefore = getHistoryIndex()
-            val command = CmdExtendedBolusSet(insulin, time, cancel, aapsLogger, preferences, this)
+            val command = commandFactory.extendedBolusSet(insulin, time, cancel, this)
             val equilHistoryRecord = addHistory(command)
-            equilBLE.writeCmd(command)
+            ble.writeCmd(command)
             awaitAnswer(command)
 
             result.success = command.cmdSuccess
@@ -343,9 +344,9 @@ class EquilManager(
      * The speed of an extended bolus [command] as the pump log shows it, in steps of 0.00625 U/h: the command has 1/160 U
      * steps and seconds. A real pump logged 160 for 0.5 U in 30 min.
      */
-    private fun extendedLargeRate(command: CmdExtendedBolusSet): Int =
-        if (command.pumpTime <= 0) 0
-        else (command.step / COMMAND_STEPS_PER_UNIT / command.pumpTime * SECONDS_PER_HOUR / LOG_SPEED_UNIT).roundToInt() and 0xFFFF
+    private fun extendedLargeRate(command: EquilCommand): Int =
+        if (command.extendedPumpTime <= 0) 0
+        else (command.extendedStep / COMMAND_STEPS_PER_UNIT / command.extendedPumpTime * SECONDS_PER_HOUR / LOG_SPEED_UNIT).roundToInt() and 0xFFFF
 
     /**
      * Decides the [uncertainExtended] from the log read just now. A start in the log keeps the record, a cancel in the log
@@ -395,7 +396,7 @@ class EquilManager(
         NO_ANSWER
     }
 
-    internal fun bolusStart(command: BaseCmd): BolusStart = when {
+    internal fun bolusStart(command: EquilCommand): BolusStart = when {
         command.cmdSuccess  -> BolusStart.STARTED
         command.commandSent -> BolusStart.NO_ANSWER
         else                -> BolusStart.NOT_SENT
@@ -407,7 +408,7 @@ class EquilManager(
             // Clamped to the tested range: a broken value must never send a bolus faster than 12 U/min.
             val speedKey = EquilIntPreferenceKey.EquilBolusSpeed
             val secondsPerUnit = preferences.get(speedKey).coerceIn(speedKey.min, speedKey.max)
-            val command = CmdLargeBasalSet(detailedBolusInfo.insulin, aapsLogger, preferences, this, secondsPerUnit)
+            val command = commandFactory.bolus(detailedBolusInfo.insulin, secondsPerUnit, this)
             val equilHistoryRecord = addHistory(command)
             lastDeliveryStoppedAt = null
             // Before the command: a stop that comes while it waits for its answer must not be undone.
@@ -416,16 +417,16 @@ class EquilManager(
             bolusProfile.stopRequested = false
             // The log entries of this bolus come after this index, see UncertainBolus.
             val indexBefore = getHistoryIndex()
-            equilBLE.writeCmd(command)
+            ble.writeCmd(command)
             awaitAnswer(command)
             // The pump starts when the command reaches it, before its answer. Counted from the sending, so a stop
             // never makes AAPS count less than was given.
             val bolusStart = command.commandSentAt.takeIf { it > 0 } ?: System.currentTimeMillis()
-            val unitsPerSecond = detailedBolusInfo.insulin / command.stepTime
+            val unitsPerSecond = detailedBolusInfo.insulin / command.bolusSeconds
             var stoppedAmount: Double? = null
             val sleep = 2000
-            // The pump gives the bolus in command.stepTime seconds; the progress follows that time.
-            val percent1 = 100f * (sleep / 1000f) / command.stepTime
+            // The pump gives the bolus in command.bolusSeconds seconds; the progress follows that time.
+            val percent1 = 100f * (sleep / 1000f) / command.bolusSeconds
             aapsLogger.debug(LTag.PUMPCOMM, "sleep===" + detailedBolusInfo.insulin + "===" + percent1)
             var percent = 0f
             val start = bolusStart(command)
@@ -492,7 +493,7 @@ class EquilManager(
                         unitsPerSecond = unitsPerSecond,
                         indexBefore = indexBefore,
                         sentAt = bolusStart,
-                        decideAfter = bolusStart + command.stepTime * 1000L + UNCERTAIN_BOLUS_MARGIN_MS,
+                        decideAfter = bolusStart + command.bolusSeconds * 1000L + UNCERTAIN_BOLUS_MARGIN_MS,
                         bolusType = detailedBolusInfo.bolusType,
                         pumpId = detailedBolusInfo.timestamp,
                         recordTime = bolusStart
@@ -503,7 +504,7 @@ class EquilManager(
             // The pump closes the link about 10 s after the bolus command, so after a longer bolus there is
             // no link left. Then connect again and read the run mode and history now: otherwise a pump alarm
             // during the bolus (e.g. empty reservoir) was only seen at the next loop run (#3467).
-            if (equilBLE.isConnected) loadEquilHistory() else readModeAndHistory()
+            if (ble.isConnected) loadEquilHistory() else readModeAndHistory()
             if (result.success) correctBolusIfDeliveryStopped(result, detailedBolusInfo, bolusStart, bolusStart, unitsPerSecond)
         } catch (ex: Exception) {
             result.success(false).enacted(false).comment(ex.message ?: "Exception")
@@ -596,10 +597,10 @@ class EquilManager(
     fun stopBolus(bolusProfile: BolusProfile): PumpEnactResult {
         val result = pumpEnactResultProvider()
         try {
-            val command: BaseCmd = CmdLargeBasalSet(0.0, aapsLogger, preferences, this)
+            val command = commandFactory.bolus(0.0, EquilConst.EQUIL_BOLUS_SECONDS_PER_UNIT_STANDARD, this)
             val equilHistoryRecord = addHistory(command)
             bolusProfile.stopRequested = true
-            equilBLE.writeCmd(command)
+            ble.writeCmd(command)
             awaitAnswer(command)
             // The pump stopped when the stop reached it, at the latest now. Counted from now: never less than was given.
             if (command.cmdSuccess) bolusProfile.stoppedAt = System.currentTimeMillis()
@@ -621,52 +622,33 @@ class EquilManager(
     fun loadEquilHistory(index: Int): Int {
         try {
             aapsLogger.debug(LTag.PUMPCOMM, "loadHistory start: ")
-            val historyGet = CmdHistoryGet(index, aapsLogger, preferences, dateUtil, this)
+            val historyGet = commandFactory.historyGet(index, this)
             // Nothing was sent, so no answer will come: do not wait the full timeout for it.
-            if (!equilBLE.readHistory(historyGet)) return -1
+            if (!ble.readHistory(historyGet)) return -1
             awaitAnswer(historyGet)
             aapsLogger.debug(LTag.PUMPCOMM, "loadHistory end: ")
             if (!historyGet.cmdSuccess) return -1
-            return historyGet.currentIndex
+            return historyGet.historyIndex
         } catch (ex: Exception) {
             ex.printStackTrace()
         }
         return -1
     }
 
-    fun addHistory(command: BaseCmd): EquilHistoryRecord {
+    fun addHistory(command: EquilCommand): EquilHistoryRecord {
         val equilHistoryRecord = EquilHistoryRecord(System.currentTimeMillis(), getSerialNumber())
         if (command.getEventType() != null) {
             equilHistoryRecord.type = command.getEventType()
         }
-        if (command is CmdBasalSet) {
-            val profile = command.profile
+        command.writtenProfile?.let { profile ->
             equilHistoryRecord.basalValuesRecord = EquilBasalValuesRecord(listOf(*profile.getBasalValues()))
         }
-        if (command is CmdTempBasalSet) {
-            val cancel = command.cancel
-            if (!cancel) {
-                val equilTempBasalRecord =
-                    EquilTempBasalRecord(
-                        command.duration * 60 * 1000,
-                        command.insulin, System.currentTimeMillis()
-                    )
-                equilHistoryRecord.tempBasalRecord = equilTempBasalRecord
-            }
+        if (!command.isCancel && command.durationMinutes > 0) {
+            equilHistoryRecord.tempBasalRecord =
+                EquilTempBasalRecord(command.durationMinutes * 60 * 1000, command.insulinAmount, System.currentTimeMillis())
         }
-        if (command is CmdExtendedBolusSet) {
-            val cancel = command.cancel
-            if (!cancel) {
-                val equilTempBasalRecord = EquilTempBasalRecord(command.durationInMinutes * 60 * 1000, command.insulin, System.currentTimeMillis())
-                equilHistoryRecord.tempBasalRecord = equilTempBasalRecord
-            }
-        }
-        if (command is CmdLargeBasalSet) {
-            val insulin = command.insulin
-            if (insulin != 0.0) {
-                val equilBolusRecord = EquilBolusRecord(insulin, BolusType.SMB, System.currentTimeMillis())
-                equilHistoryRecord.bolusRecord = equilBolusRecord
-            }
+        if (command.insulinAmount != 0.0 && command.durationMinutes == 0) {
+            equilHistoryRecord.bolusRecord = EquilBolusRecord(command.insulinAmount, BolusType.SMB, System.currentTimeMillis())
         }
 
         if (equilHistoryRecord.type != null) {
@@ -688,8 +670,8 @@ class EquilManager(
     fun readModeAndHistory(): PumpEnactResult {
         val result = pumpEnactResultProvider()
         try {
-            val command: BaseCmd = CmdRunningModeGet(aapsLogger, preferences, this)
-            equilBLE.writeCmd(command)
+            val command = commandFactory.runningModeGet(this)
+            ble.writeCmd(command)
             awaitAnswer(command)
             if (command.cmdSuccess) {
                 command.resolvedResult = ResolvedResult.SUCCESS
@@ -737,11 +719,11 @@ class EquilManager(
         return pumpEnactResult.success(true)
     }
 
-    fun executeCmd(command: BaseCmd): PumpEnactResult {
+    fun executeCmd(command: EquilCommand): PumpEnactResult {
         val result = pumpEnactResultProvider()
         try {
             val equilHistoryRecord = addHistory(command)
-            equilBLE.writeCmd(command)
+            ble.writeCmd(command)
             awaitAnswer(command)
             if (command.cmdSuccess) {
                 command.resolvedResult = ResolvedResult.SUCCESS

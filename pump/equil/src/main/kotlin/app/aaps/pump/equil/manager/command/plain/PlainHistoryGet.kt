@@ -36,7 +36,9 @@ class PlainHistoryGet(
         private set
     var timestamp: Long = 0L
         private set
-    var historyIndex: Int = 0
+
+    /** The index the pump reported in the record. */
+    var recordIndex: Int = 0
         private set
     var type: Int = 0
         private set
@@ -44,6 +46,8 @@ class PlainHistoryGet(
         private set
     var parm: Int = 0
         private set
+
+    override val historyIndex: Int get() = currentIndex
 
     override val port: String = EquilPlainPorts.HISTORY
 
@@ -73,7 +77,7 @@ class PlainHistoryGet(
         medicine = p[7].toInt() and 0xFF
         rate = Utils.bytesToInt(p[9], p[8])
         largeRate = Utils.bytesToHex(byteArrayOf(p[10], p[11]))
-        historyIndex = Utils.bytesToInt(p[13], p[12])
+        recordIndex = Utils.bytesToInt(p[13], p[12])
         type = p[15].toInt() and 0xFF
         level = p[16].toInt() and 0xFF
         parm = p[17].toInt() and 0xFF
@@ -91,7 +95,7 @@ class PlainHistoryGet(
 
     override fun toString(): String =
         "PlainHistoryGet{battery=$battery, medicine=$medicine, rate=$rate, largeRate=$largeRate, " +
-            "date=${dateUtil.dateAndTimeAndSecondsString(timestamp)}, index=$historyIndex, type=$type, level=$level, parm=$parm}"
+            "date=${dateUtil.dateAndTimeAndSecondsString(timestamp)}, index=$recordIndex, type=$type, level=$level, parm=$parm}"
 
     override fun getEventType(): EquilHistoryRecord.EventType? = null
 

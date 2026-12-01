@@ -25,6 +25,9 @@ class CmdLargeBasalSet(
     var step: Int = 0
     var stepTime: Int = 0
 
+    override val bolusSeconds: Int get() = stepTime
+    override val insulinAmount: Double get() = insulin
+
     init {
         if (insulin != 0.0) {
             step = Utils.unitsToSteps(insulin)

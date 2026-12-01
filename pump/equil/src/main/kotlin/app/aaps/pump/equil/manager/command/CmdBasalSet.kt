@@ -20,6 +20,9 @@ class CmdBasalSet(
     equilManager: EquilManager
 ) : BaseSetting(System.currentTimeMillis(), aapsLogger, preferences, equilManager) {
 
+    override val writtenProfile: Profile get() = profile
+    override val writtenBasalSchedule: BasalSchedule get() = basalSchedule
+
     override fun getFirstData(): ByteArray {
         val indexByte = Utils.intToBytes(pumpReqIndex)
         val data2 = byteArrayOf(0x01, 0x02)

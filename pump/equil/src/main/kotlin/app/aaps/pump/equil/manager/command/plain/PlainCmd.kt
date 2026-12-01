@@ -3,6 +3,7 @@ package app.aaps.pump.equil.manager.command.plain
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.core.utils.notifyAll
 import app.aaps.pump.equil.ble.EquilCommand
 import app.aaps.pump.equil.database.EquilHistoryRecord
 import app.aaps.pump.equil.database.ResolvedResult
@@ -25,7 +26,7 @@ import app.aaps.pump.equil.manager.plain.PlainMessage
  * encrypted command classes read as `data[6]`.
  */
 abstract class PlainCmd(
-    val createTime: Long,
+    override val createTime: Long,
     val aapsLogger: AAPSLogger,
     val preferences: Preferences,
     val equilManager: EquilManager
@@ -46,8 +47,11 @@ abstract class PlainCmd(
 
     abstract fun getEventType(): EquilHistoryRecord.EventType?
 
-    var cmdSuccess: Boolean = false
-    var enacted: Boolean = true
+    override var cmdSuccess: Boolean = false
+    override var failed: Boolean = false
+    override var commandSent: Boolean = false
+    override var commandSentAt: Long = 0
+    override var enacted: Boolean = true
 
     /** The code to put on this request: the previous reply's CRC-16, or `0000` for a fresh command. */
     var code: String = EquilPlainCodec.ZERO_CODE
@@ -57,6 +61,18 @@ abstract class PlainCmd(
 
     /** The reply, once it arrived. */
     var reply: PlainMessage? = null
+
+    /** The packets of the reply received so far; a reply can span several. */
+    private val received = ArrayList<ByteArray>()
+
+    /** The plaintext protocol has no password; the code is the whole session state. */
+    override var runCode: String?
+        get() = code
+        set(value) {
+            if (value != null) code = value
+        }
+
+    override var runPwd: String? = null
 
     override val statusDescription: String = this.javaClass.getSimpleName()
 
@@ -74,12 +90,17 @@ abstract class PlainCmd(
     /**
      * Feed one received packet in.
      *
-     * The plaintext protocol has no per-packet acknowledgement, so a packet is only decoded once the
-     * whole message has arrived; until then there is nothing to send back.
+     * The plaintext protocol has no per-packet acknowledgement, so nothing is decoded until the last
+     * packet of the message has arrived; until then there is nothing to send back.
      */
     override fun decodePacket(data: ByteArray): EquilResponse? {
-        val message = EquilPlainCodec.parseMessage(data) ?: return null
-        return if (handleReply(message)) null else null
+        received.add(data)
+        if (!EquilPlainCodec.isLastPacket(data)) return null
+        val packets = ArrayList(received)
+        received.clear()
+        val message = EquilPlainCodec.parsePackets(packets) ?: return null
+        handleReply(message)
+        return null
     }
 
     /** The plaintext protocol has no pairing handshake. */
@@ -106,6 +127,10 @@ abstract class PlainCmd(
         } catch (e: Exception) {
             aapsLogger.error(LTag.PUMPCOMM, "$statusDescription: could not handle the reply", e)
             false
+        } finally {
+            // The caller waits on this command's monitor; a reply that did not complete it leaves the
+            // wait running, so only a completed one wakes it.
+            if (cmdSuccess) synchronized(this) { notifyAll() }
         }
     }
 

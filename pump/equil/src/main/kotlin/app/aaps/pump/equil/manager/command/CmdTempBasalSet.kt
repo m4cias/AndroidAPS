@@ -19,6 +19,10 @@ class CmdTempBasalSet(
     var pumpTime: Int
     var cancel: Boolean = false
 
+    override val insulinAmount: Double get() = insulin
+    override val durationMinutes: Int get() = duration
+    override val isCancel: Boolean get() = cancel
+
     init {
         // The rate in steps of 0.0125 U/h, two pump steps.
         step = if (insulin != 0.0) Utils.unitsToSteps(insulin) / 2

@@ -31,6 +31,8 @@ class CmdHistoryGet(
     private var parm = 0
     private var resultIndex = 0
 
+    override val historyIndex: Int get() = currentIndex
+
     init {
         this.port = "0505"
     }

@@ -87,8 +87,10 @@ object EquilPlainCodec {
      *
      * @return null when the packets do not form a message (too short, or a header CRC-8 mismatch).
      */
-    fun parseMessage(response: EquilResponse): PlainMessage? {
-        val packets = response.send.map { it.array() }
+    fun parseMessage(response: EquilResponse): PlainMessage? = parsePackets(response.send.map { it.array() })
+
+    /** [parseMessage] over raw packets, for a caller that collects them itself. */
+    fun parsePackets(packets: List<ByteArray>): PlainMessage? {
         if (packets.isEmpty()) return null
         // Every packet's header CRC-8 must validate: a corrupted continuation packet would otherwise
         // silently corrupt the message body.
@@ -104,6 +106,9 @@ object EquilPlainCodec {
         val crcOk = crc[1] == crcWire[0] && crc[0] == crcWire[1]
         return PlainMessage(port, code, Utils.bytesToHex(crcWire), crcOk, data)
     }
+
+    /** Whether [packet] is the last of its message: bit 7 of the control byte. */
+    fun isLastPacket(packet: ByteArray): Boolean = packet.size > 4 && (packet[4].toInt() and 0x80) != 0
 
     /** `wire = pkt0[6:16] || pkt1[6:] || pkt2[6:] ...` */
     fun reassemble(packets: List<ByteArray>): ByteArray {

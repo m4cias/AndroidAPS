@@ -25,6 +25,12 @@ class PlainExtendedBolusSet(
     private val step: Int = if (insulin != 0.0) (insulin / 0.05 * 8).toInt() else 0
     private val pumpTime: Int = if (insulin != 0.0) durationInMinutes * 60 else 0
 
+    override val insulinAmount: Double get() = insulin
+    override val durationMinutes: Int get() = durationInMinutes
+    override val isCancel: Boolean get() = cancel
+    override val extendedStep: Int get() = step
+    override val extendedPumpTime: Int get() = pumpTime
+
     override val port: String = EquilPlainPorts.COMMAND
 
     override fun requestData(): ByteArray = Utils.concat(

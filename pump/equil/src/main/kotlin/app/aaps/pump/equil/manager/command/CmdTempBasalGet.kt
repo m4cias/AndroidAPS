@@ -17,6 +17,8 @@ class CmdTempBasalGet(
     var time = 0
     private var step = 0
 
+    override val tempBasalTime: Int get() = time
+
     override fun getFirstData(): ByteArray {
         val indexByte = Utils.intToBytes(pumpReqIndex)
         val data2 = byteArrayOf(0x02, 0x04)

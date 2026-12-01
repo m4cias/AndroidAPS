@@ -45,20 +45,11 @@ import app.aaps.pump.equil.driver.definition.BluetoothConnectionState
 import app.aaps.pump.equil.events.EventEquilUnPairChanged
 import app.aaps.pump.equil.keys.EquilIntPreferenceKey
 import app.aaps.pump.equil.keys.EquilStringKey
+import app.aaps.pump.equil.manager.EquilCommandFactory
 import app.aaps.pump.equil.manager.EquilManager
 import app.aaps.pump.equil.manager.Utils
-import app.aaps.pump.equil.manager.command.CmdAlarmSet
-import app.aaps.pump.equil.manager.command.CmdBasalSet
-import app.aaps.pump.equil.manager.command.CmdDevicesGet
 import app.aaps.pump.equil.manager.command.CmdDevicesOldGet
-import app.aaps.pump.equil.manager.command.CmdInsulinChange
-import app.aaps.pump.equil.manager.command.CmdInsulinGet
-import app.aaps.pump.equil.manager.command.CmdModelSet
 import app.aaps.pump.equil.manager.command.CmdPair
-import app.aaps.pump.equil.manager.command.CmdResistanceGet
-import app.aaps.pump.equil.manager.command.CmdSettingSet
-import app.aaps.pump.equil.manager.command.CmdStepSet
-import app.aaps.pump.equil.manager.command.CmdTimeSet
 import app.aaps.pump.equil.manager.command.CmdUnPair
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
@@ -88,6 +79,7 @@ class EquilWizardViewModel(
     private val commandQueue: CommandQueue,
     private val equilPumpPlugin: EquilPumpPlugin,
     private val equilManager: EquilManager,
+    private val commandFactory: EquilCommandFactory,
     private val pumpSync: PumpSync,
     private val persistenceLayer: PersistenceLayer,
     private val equilHistoryRecordDao: EquilHistoryRecordDao,
@@ -512,6 +504,15 @@ class EquilWizardViewModel(
     // --- End new scan-first flow ---
 
     private suspend fun getVersion(deviceName: String, deviceAddress: String) {
+        if (commandFactory.plaintext) {
+            // The plaintext protocol has no pairing handshake: the pump is paired with the official
+            // remote already, and the driver only has to open a session and write its settings.
+            equilManager.setAddress(deviceAddress)
+            equilManager.setSerialNumber(serialNumber)
+            delay(EquilConst.EQUIL_BLE_NEXT_CMD)
+            plaintextInit(deviceName, deviceAddress)
+            return
+        }
         val cmdDevicesOldGet = CmdDevicesOldGet(deviceAddress, aapsLogger, preferences, equilManager)
         val r = commandQueue.customCommand(cmdDevicesOldGet)
         aapsLogger.debug(LTag.PUMPCOMM, "getVersion result=${r.success}")
@@ -529,6 +530,50 @@ class EquilWizardViewModel(
             equilManager.setAddress("")
             equilManager.setSerialNumber("")
         }
+    }
+
+    /**
+     * The official remote's own initialisation, in the order it sends it: read the device record,
+     * echo the serial, write the settings, set the time, the unlabelled `01 0A` step, the alarm mode
+     * and the insulin change. The remote writes a zeroed basal profile here; the driver writes the
+     * real one later, in [setProfile], so the pump is never left without basal.
+     */
+    private suspend fun plaintextInit(deviceName: String, deviceAddress: String) {
+        equilManager.setActivationProgress(ActivationProgress.PRIMING)
+        equilManager.setBluetoothConnectionState(BluetoothConnectionState.CONNECTED)
+        aapsLogger.debug(LTag.PUMPCOMM, "plaintextInit: $deviceName / $deviceAddress")
+        val steps = listOf(
+            "devices get" to { commandFactory.devicesGet(equilManager) },
+            "serial echo" to { commandFactory.serialEcho(serialNumber, equilManager) },
+            "settings" to { commandFactory.settingSet(plaintextMaxBolus(), plaintextMaxBasal(), equilManager) },
+            "time" to { commandFactory.timeSet(equilManager) },
+            "op 0A" to { commandFactory.op0A(equilManager) },
+            "alarm" to { commandFactory.alarmSet(preferences.get(EquilIntPreferenceKey.EquilTone), equilManager) },
+            "insulin change" to { commandFactory.insulinChange(equilManager) }
+        )
+        for ((name, build) in steps) {
+            val r = commandQueue.customCommand(build())
+            aapsLogger.debug(LTag.PUMPCOMM, "plaintextInit: $name result=${r.success}")
+            if (!r.success) {
+                _scanning.value = false
+                _scanError.value = rh.gs(R.string.equil_pair_error)
+                equilManager.setAddress("")
+                equilManager.setSerialNumber("")
+                return
+            }
+            delay(EquilConst.EQUIL_BLE_NEXT_CMD)
+        }
+        equilManager.setActivationProgress(ActivationProgress.CANNULA_CHANGE)
+        _scanning.value = false
+        _scanError.value = null
+        moveStep(EquilWizardStep.FILL)
+    }
+
+    private fun plaintextMaxBolus(): Double = ch.toPump(constraintsChecker.getMaxBolusAllowed().value()).cU
+
+    private fun plaintextMaxBasal(): Double {
+        val profile = pumpSync.expectedPumpState().profile
+        return ch.toPumpRate(if (profile != null) constraintsChecker.getMaxBasalAllowed(profile).value() else hardLimits.maxBasal()).cU
     }
 
     private suspend fun pair(deviceName: String, deviceAddress: String) {
@@ -558,7 +603,7 @@ class EquilWizardViewModel(
         // The pod stores its thresholds in pump units (cU); convert the IU limits to cU first (no-op at U100).
         val maxBasal = ch.toPumpRate(if (profile != null) constraintsChecker.getMaxBasalAllowed(profile).value() else hardLimits.maxBasal()).cU
         val maxBolus = ch.toPump(constraintsChecker.getMaxBolusAllowed().value()).cU
-        val r = commandQueue.customCommand(CmdSettingSet(maxBolus, maxBasal, aapsLogger, preferences, equilManager))
+        val r = commandQueue.customCommand(commandFactory.settingSet(maxBolus, maxBasal, equilManager))
         if (r.success) {
             equilManager.setAddress(address)
             equilManager.setSerialNumber(serial)
@@ -614,7 +659,7 @@ class EquilWizardViewModel(
     private suspend fun fillLoop() {
         while (autoFillActive) {
             aapsLogger.debug(LTag.PUMPCOMM, "fillSetStep: step=$fillStepCount, increment=${EquilConst.EQUIL_STEP_FILL}")
-            val setResult = commandQueue.customCommand(CmdStepSet(false, EquilConst.EQUIL_STEP_FILL, aapsLogger, preferences, equilManager))
+            val setResult = commandQueue.customCommand(commandFactory.stepSet(false, EquilConst.EQUIL_STEP_FILL, equilManager))
             aapsLogger.debug(LTag.PUMPCOMM, "fillSetStep result=${setResult.success}")
             if (!setResult.success) {
                 aapsLogger.warn(LTag.PUMPCOMM, "fillSetStep FAILED at $fillStepCount")
@@ -627,7 +672,7 @@ class EquilWizardViewModel(
             aapsLogger.debug(LTag.PUMPCOMM, "fillSetStep: moved to $fillStepCount")
 
             aapsLogger.debug(LTag.PUMPCOMM, "fillReadStatus: checking resistance at step $fillStepCount")
-            val statusResult = commandQueue.customCommand(CmdResistanceGet(aapsLogger, preferences, equilManager))
+            val statusResult = commandQueue.customCommand(commandFactory.resistanceGet(equilManager))
             aapsLogger.debug(LTag.PUMPCOMM, "fillReadStatus result=${statusResult.success}, enacted=${statusResult.enacted}")
             if (!statusResult.success) {
                 aapsLogger.warn(LTag.PUMPCOMM, "fillReadStatus FAILED at $fillStepCount")
@@ -663,7 +708,7 @@ class EquilWizardViewModel(
         _isLoading.value = true
         _errorMessage.value = null
         viewModelScope.launch {
-            val r = commandQueue.customCommand(CmdStepSet(false, EquilConst.EQUIL_STEP_AIR, aapsLogger, preferences, equilManager))
+            val r = commandQueue.customCommand(commandFactory.stepSet(false, EquilConst.EQUIL_STEP_AIR, equilManager))
             _isLoading.value = false
             if (r.success) {
                 _airRemovalDone.value = true
@@ -703,7 +748,7 @@ class EquilWizardViewModel(
 
     private suspend fun setAlarmMode() {
         val mode = preferences.get(EquilIntPreferenceKey.EquilTone)
-        val r = commandQueue.customCommand(CmdAlarmSet(mode, aapsLogger, preferences, equilManager))
+        val r = commandQueue.customCommand(commandFactory.alarmSet(mode, equilManager))
         if (r.success) {
             delay(EquilConst.EQUIL_BLE_NEXT_CMD)
             setProfile()
@@ -724,7 +769,7 @@ class EquilWizardViewModel(
             setTime()
             return
         }
-        val r = commandQueue.customCommand(CmdBasalSet(basalSchedule, profile, aapsLogger, preferences, equilManager))
+        val r = commandQueue.customCommand(commandFactory.basalSet(basalSchedule, profile, equilManager))
         if (r.success) {
             equilManager.setBasalSchedule(basalSchedule)
             delay(EquilConst.EQUIL_BLE_NEXT_CMD)
@@ -736,7 +781,7 @@ class EquilWizardViewModel(
     }
 
     private suspend fun setTime() {
-        val r = commandQueue.customCommand(CmdTimeSet(aapsLogger, preferences, equilManager))
+        val r = commandQueue.customCommand(commandFactory.timeSet(equilManager))
         if (r.success) {
             delay(EquilConst.EQUIL_BLE_NEXT_CMD)
             if (_workflow.value == EquilWorkflow.PAIR) readFirmware()
@@ -751,7 +796,7 @@ class EquilWizardViewModel(
     }
 
     private suspend fun readFirmware() {
-        val r = commandQueue.customCommand(CmdDevicesGet(aapsLogger, preferences, equilManager))
+        val r = commandQueue.customCommand(commandFactory.devicesGet(equilManager))
         _isLoading.value = false
         if (r.success) {
             moveToStepAfterPriming()
@@ -771,7 +816,7 @@ class EquilWizardViewModel(
     }
 
     private suspend fun getCurrentInsulin() {
-        val r = commandQueue.customCommand(CmdInsulinGet(aapsLogger, preferences, equilManager))
+        val r = commandQueue.customCommand(commandFactory.insulinGet(equilManager))
         if (r.success) {
             delay(EquilConst.EQUIL_BLE_NEXT_CMD)
             setModel()
@@ -782,7 +827,7 @@ class EquilWizardViewModel(
     }
 
     private suspend fun setModel() {
-        val r = commandQueue.customCommand(CmdModelSet(RunMode.RUN.command, aapsLogger, preferences, equilManager))
+        val r = commandQueue.customCommand(commandFactory.modelSet(RunMode.RUN.command, equilManager))
         if (r.success) {
             delay(EquilConst.EQUIL_BLE_NEXT_CMD)
             setLimits()
@@ -797,7 +842,7 @@ class EquilWizardViewModel(
         // The pod stores its thresholds in pump units (cU); convert the IU limits to cU first (no-op at U100).
         val maxBasal = ch.toPumpRate(if (profile != null) constraintsChecker.getMaxBasalAllowed(profile).value() else hardLimits.maxBasal()).cU
         val maxBolus = ch.toPump(constraintsChecker.getMaxBolusAllowed().value()).cU
-        val r = commandQueue.customCommand(CmdSettingSet(maxBolus, maxBasal, aapsLogger, preferences, equilManager))
+        val r = commandQueue.customCommand(commandFactory.settingSet(maxBolus, maxBasal, equilManager))
         _isLoading.value = false
         if (r.success) {
             equilManager.setRunMode(RunMode.RUN)
@@ -928,7 +973,7 @@ class EquilWizardViewModel(
         _isLoading.value = true
         _errorMessage.value = null
         viewModelScope.launch {
-            val r = commandQueue.customCommand(CmdInsulinChange(aapsLogger, preferences, equilManager))
+            val r = commandQueue.customCommand(commandFactory.insulinChange(equilManager))
             _isLoading.value = false
             if (r.success) {
                 equilPumpPlugin.resetData()
@@ -952,7 +997,7 @@ class EquilWizardViewModel(
         _isLoading.value = true
         _errorMessage.value = null
         viewModelScope.launch {
-            val r = commandQueue.customCommand(CmdInsulinChange(aapsLogger, preferences, equilManager))
+            val r = commandQueue.customCommand(commandFactory.insulinChange(equilManager))
             _isLoading.value = false
             if (r.success) {
                 equilManager.setRunMode(RunMode.STOP)

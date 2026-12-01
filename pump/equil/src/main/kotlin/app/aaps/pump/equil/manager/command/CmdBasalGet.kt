@@ -20,7 +20,7 @@ class CmdBasalGet(
 ) : BaseSetting(System.currentTimeMillis(), aapsLogger, preferences, equilManager) {
 
     /** The insulin of each hour of the day from midnight, in U/h, as the pump reported it. null until it did. */
-    var hourlyRates: List<Double>? = null
+    override var hourlyRates: List<Double>? = null
         private set
 
     init {

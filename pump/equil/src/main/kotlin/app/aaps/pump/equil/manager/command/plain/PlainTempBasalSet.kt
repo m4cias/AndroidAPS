@@ -25,6 +25,10 @@ class PlainTempBasalSet(
     private val step: Int = if (insulin != 0.0) (insulin / 0.05 * 8).toInt() / 2 else 0
     private val pumpTime: Int = durationInMinutes * 60
 
+    override val insulinAmount: Double get() = insulin
+    override val durationMinutes: Int get() = durationInMinutes
+    override val isCancel: Boolean get() = cancel
+
     override val port: String = EquilPlainPorts.COMMAND
 
     override fun requestData(): ByteArray = Utils.concat(
